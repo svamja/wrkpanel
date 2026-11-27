@@ -1,0 +1,175 @@
+import { ClipboardAddon } from '@xterm/addon-clipboard';
+import { FitAddon } from '@xterm/addon-fit';
+import { WebLinksAddon } from '@xterm/addon-web-links';
+import { Terminal } from '@xterm/xterm';
+import { api, h, tildify } from './api';
+import { navigate, type Cleanup } from './main';
+
+const MAX_BACKOFF_MS = 5000;
+
+export function termView(root: HTMLElement, id: string): Cleanup {
+  const title = h('span', { class: 'bar-name' }, id);
+  const where = h('span', { class: 'bar-cwd' });
+  const state = h('span', { class: 'bar-state' }, 'connecting…');
+  const host = h('div', { class: 'term-host' });
+  const overlay = h('div', { class: 'overlay', hidden: true });
+
+  const terminate = h(
+    'button',
+    {
+      class: 'danger',
+      onclick: async () => {
+        if (!confirm(`Terminate "${title.textContent}"? This ends the Claude session.`)) return;
+        terminate.disabled = true;
+        try {
+          await api.kill(id);
+          navigate('/');
+        } catch (err) {
+          terminate.disabled = false;
+          alert(`Terminate failed: ${(err as Error).message}`);
+        }
+      },
+    },
+    'Terminate',
+  );
+
+  root.append(
+    h(
+      'main',
+      { class: 'session' },
+      h(
+        'header',
+        { class: 'bar' },
+        h('a', { class: 'button', href: '/', 'data-nav': true, title: 'Back to the list (session keeps running)' }, '← Back'),
+        h('div', { class: 'bar-title' }, title, where),
+        state,
+        terminate,
+      ),
+      h('div', { class: 'term-wrap' }, host, overlay),
+    ),
+  );
+
+  const term = new Terminal({
+    fontFamily: 'Menlo, "SF Mono", Monaco, "Cascadia Mono", monospace',
+    fontSize: 13,
+    cursorBlink: true,
+    allowProposedApi: true,
+    macOptionIsMeta: true, // Option+key sends Meta (Claude uses Meta+Enter etc.)
+    macOptionClickForcesSelection: true, // Option+drag selects text even while tmux has the mouse
+    scrollback: 1000,
+    theme: { background: '#1a1a1a', foreground: '#e6e6e6', cursor: '#d97757', selectionBackground: '#d9775766' },
+  });
+  const fit = new FitAddon();
+  term.loadAddon(fit);
+  term.loadAddon(new WebLinksAddon());
+  term.loadAddon(new ClipboardAddon()); // OSC 52 from tmux copy-mode -> system clipboard
+  term.open(host);
+  fit.fit();
+  term.focus();
+
+  let ws: WebSocket | null = null;
+  let disposed = false;
+  let ended = false;
+  let backoff = 500;
+  let retryTimer = 0;
+  const enc = new TextEncoder();
+
+  function send(msg: object): void {
+    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+  }
+
+  // Shift+Enter -> ESC CR, the newline sequence Claude Code accepts (what /terminal-setup configures).
+  term.attachCustomKeyEventHandler((e) => {
+    if (e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (e.type === 'keydown') send({ t: 'in', d: '\x1b\r' });
+      return false;
+    }
+    return true;
+  });
+
+  term.onData((d) => send({ t: 'in', d }));
+  term.onResize(({ cols, rows }) => send({ t: 'resize', cols, rows }));
+
+  const ro = new ResizeObserver(() => {
+    try {
+      fit.fit();
+    } catch {
+      /* hidden */
+    }
+  });
+  ro.observe(host);
+
+  function showEnded(): void {
+    ended = true;
+    state.textContent = 'ended';
+    state.className = 'bar-state ended';
+    terminate.disabled = true;
+    overlay.replaceChildren(
+      h('div', { class: 'overlay-box' }, h('p', {}, 'Session ended.'), h('a', { class: 'button primary', href: '/', 'data-nav': true }, 'Back to sessions')),
+    );
+    overlay.hidden = false;
+  }
+
+  function connect(): void {
+    if (disposed || ended) return;
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const url = `${proto}//${location.host}/ws/${encodeURIComponent(id)}?cols=${term.cols}&rows=${term.rows}`;
+    const sock = new WebSocket(url);
+    sock.binaryType = 'arraybuffer';
+    ws = sock;
+
+    sock.onopen = () => {
+      backoff = 500;
+      term.reset(); // tmux repaints the whole screen on attach
+      state.textContent = 'live';
+      state.className = 'bar-state live';
+      send({ t: 'resize', cols: term.cols, rows: term.rows });
+    };
+
+    sock.onmessage = (ev) => {
+      if (typeof ev.data !== 'string') {
+        term.write(new Uint8Array(ev.data as ArrayBuffer));
+        return;
+      }
+      let msg: { t?: string };
+      try {
+        msg = JSON.parse(ev.data);
+      } catch {
+        term.write(enc.encode(ev.data));
+        return;
+      }
+      if (msg.t === 'ended') showEnded();
+    };
+
+    sock.onclose = () => {
+      if (ws === sock) ws = null;
+      if (disposed || ended) return;
+      state.textContent = 'reconnecting…';
+      state.className = 'bar-state warn';
+      retryTimer = window.setTimeout(connect, backoff);
+      backoff = Math.min(MAX_BACKOFF_MS, backoff * 2);
+    };
+  }
+
+  // Fill in the name/folder, or show "ended" straight away if the session is gone.
+  api
+    .sessions()
+    .then(({ home, sessions }) => {
+      if (disposed) return;
+      const s = sessions.find((x) => x.id === id);
+      if (!s) return showEnded();
+      title.textContent = s.name;
+      where.textContent = tildify(s.cwd, home);
+      document.title = `${s.name} · wrkpanel`;
+      connect();
+    })
+    .catch(() => connect());
+
+  return () => {
+    disposed = true;
+    clearTimeout(retryTimer);
+    ro.disconnect();
+    ws?.close(1000, 'view closed'); // server kills this attach client; Claude keeps running
+    term.dispose();
+  };
+}

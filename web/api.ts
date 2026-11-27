@@ -1,0 +1,53 @@
+export interface Session {
+  id: string;
+  name: string;
+  cwd: string;
+  created: number;
+  attached: number;
+}
+
+async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method,
+    headers: body === undefined ? {} : { 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!res.ok) {
+    let msg = `${res.status} ${res.statusText}`;
+    try {
+      msg = ((await res.json()) as { error?: string }).error ?? msg;
+    } catch {
+      /* not JSON */
+    }
+    throw new Error(msg);
+  }
+  return (res.status === 204 ? undefined : await res.json()) as T;
+}
+
+export const api = {
+  sessions: () => call<{ home: string; sessions: Session[] }>('GET', '/api/sessions'),
+  create: (name: string, cwd: string, cont: boolean) =>
+    call<Session>('POST', '/api/sessions', { name, cwd, continue: cont }),
+  kill: (id: string) => call<void>('DELETE', `/api/sessions/${encodeURIComponent(id)}`),
+  folders: () => call<{ home: string; folders: string[] }>('GET', '/api/folders'),
+};
+
+export function tildify(path: string, home: string): string {
+  return home && (path === home || path.startsWith(home + '/')) ? '~' + path.slice(home.length) : path;
+}
+
+/** Tiny element helper: h('div', {class: 'x'}, child, 'text'). */
+export function h<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  attrs: Record<string, string | boolean | ((e: Event) => void)> = {},
+  ...children: (Node | string | null | undefined | false)[]
+): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (typeof v === 'function') el.addEventListener(k.replace(/^on/, ''), v);
+    else if (v === true) el.setAttribute(k, '');
+    else if (v !== false) el.setAttribute(k, v);
+  }
+  for (const c of children) if (c) el.append(c);
+  return el;
+}
