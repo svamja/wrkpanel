@@ -8,6 +8,13 @@ export interface Session {
   status: Status | null;
 }
 
+export interface Project {
+  /** Absolute folder path; also the project's identity. */
+  path: string;
+  name: string;
+  added: number;
+}
+
 export interface Status {
   state: 'working' | 'waiting' | 'needs';
   /** For "needs": "question", or the tool waiting for approval. */
@@ -35,9 +42,13 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
 }
 
 export const api = {
-  sessions: () => call<{ home: string; sessions: Session[] }>('GET', '/api/sessions'),
+  sessions: () => call<{ home: string; projects: Project[]; sessions: Session[] }>('GET', '/api/sessions'),
   create: (name: string, cwd: string, cont: boolean) =>
     call<Session>('POST', '/api/sessions', { name, cwd, continue: cont }),
+  rename: (id: string, name: string) =>
+    call<{ id: string; name: string }>('PATCH', `/api/sessions/${encodeURIComponent(id)}`, { name }),
+  addProject: (path: string) => call<Project>('POST', '/api/projects', { path }),
+  removeProject: (path: string) => call<void>('DELETE', `/api/projects?path=${encodeURIComponent(path)}`),
   kill: (id: string) => call<void>('DELETE', `/api/sessions/${encodeURIComponent(id)}`),
   folders: () => call<{ home: string; folders: string[] }>('GET', '/api/folders'),
 };

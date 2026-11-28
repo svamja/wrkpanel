@@ -6,8 +6,9 @@ import websocket from '@fastify/websocket';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import { bridge, killAllAttach } from './attach.js';
 import { DEV, DEV_PORT, HOST, ID_RE, PORT, WEB_DIR } from './config.js';
+import { addProject, listProjects, removeProject } from './projects.js';
 import { checkInterrupts, forget, handleHook } from './status.js';
-import { HttpError, createSession, init, killSession, listSessions, recentFolders, type CreateInput } from './tmux.js';
+import { HttpError, createSession, init, killSession, listSessions, recentFolders, renameSession, type CreateInput } from './tmux.js';
 
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? 'warn' } });
 
@@ -57,7 +58,12 @@ app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
 
 await app.register(websocket, { options: { maxPayload: 1024 * 1024 } });
 
-app.get('/api/sessions', async () => ({ home: homedir(), sessions: await checkInterrupts(await listSessions()) }));
+// One call fills the whole list page: projects and the sessions grouped under them.
+app.get('/api/sessions', async () => ({
+  home: homedir(),
+  projects: listProjects(),
+  sessions: await checkInterrupts(await listSessions()),
+}));
 
 app.post('/api/sessions', async (req, reply) => {
   const session = await createSession((req.body ?? {}) as CreateInput);
@@ -72,8 +78,23 @@ app.post<{ Querystring: { id?: string } }>('/api/hooks', { bodyLimit: 64 * 1024 
   return reply.code(204).send();
 });
 
+app.patch<{ Params: { id: string }; Body: { name?: unknown } }>('/api/sessions/:id', async (req) => {
+  const name = await renameSession(req.params.id, req.body?.name);
+  return { id: req.params.id, name };
+});
+
 app.delete<{ Params: { id: string } }>('/api/sessions/:id', async (req, reply) => {
   await killSession(req.params.id);
+  return reply.code(204).send();
+});
+
+app.post<{ Body: { path?: unknown } }>('/api/projects', async (req, reply) => {
+  return reply.code(201).send(addProject(req.body?.path));
+});
+
+// The path goes in the query: a DELETE body is unusual enough that some clients drop it.
+app.delete<{ Querystring: { path?: string } }>('/api/projects', async (req, reply) => {
+  removeProject(req.query.path);
   return reply.code(204).send();
 });
 

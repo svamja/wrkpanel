@@ -1,4 +1,5 @@
-import { api, h, tildify, type Session, type Status } from './api';
+import { api, h, tildify, type Project, type Session, type Status } from './api';
+import { addProjectDialog, newSessionDialog, renameDialog } from './dialogs';
 import { navigate, type Cleanup } from './main';
 
 const REFRESH_MS = 2000;
@@ -36,12 +37,54 @@ function statusBadge(st: Status | null): HTMLElement {
   );
 }
 
-function card(s: Session, home: string): HTMLElement {
+interface Group {
+  project: Project | null; // null: "Other folders", sessions outside every project
+  sessions: Session[];
+}
+
+/** The project whose folder holds `cwd`; the deepest one wins when projects are nested. */
+function projectOf(cwd: string, projects: Project[]): Project | null {
+  let best: Project | null = null;
+  for (const p of projects) {
+    const inside = cwd === p.path || cwd.startsWith(p.path.endsWith('/') ? p.path : p.path + '/');
+    if (inside && (!best || p.path.length > best.path.length)) best = p;
+  }
+  return best;
+}
+
+function groupSessions(projects: Project[], sessions: Session[]): Group[] {
+  const byPath = new Map<string, Session[]>(projects.map((p) => [p.path, []]));
+  const other: Session[] = [];
+  for (const s of sessions) {
+    const p = projectOf(s.cwd, projects);
+    (p ? byPath.get(p.path)! : other).push(s);
+  }
+  const groups: Group[] = projects.map((p) => ({ project: p, sessions: byPath.get(p.path)! }));
+  if (other.length) groups.push({ project: null, sessions: other });
+  return groups;
+}
+
+interface Actions {
+  newSession: (p: Project) => void;
+  removeProject: (p: Project) => void;
+  rename: (s: Session) => void;
+}
+
+function card(s: Session, home: string, project: Project | null, act: Actions): HTMLElement {
+  // The folder line only says something when it differs from the project's own folder.
+  const showCwd = !project || s.cwd !== project.path;
   return h(
-    'a',
-    { class: 'card', href: `/s/${encodeURIComponent(s.id)}`, 'data-nav': true },
-    h('div', { class: 'card-name' }, s.name),
-    h('div', { class: 'card-cwd', title: s.cwd }, tildify(s.cwd, home)),
+    'div',
+    { class: 'card' },
+    // A stretched link (see .card-link) so the rename button can sit inside the card without nesting in <a>.
+    h('a', { class: 'card-link', href: `/s/${encodeURIComponent(s.id)}`, 'data-nav': true, 'aria-label': `Open ${s.name}` }),
+    h(
+      'div',
+      { class: 'card-top' },
+      h('div', { class: 'card-name' }, s.name),
+      h('button', { class: 'icon', title: 'Rename', 'aria-label': `Rename ${s.name}`, onclick: () => act.rename(s) }, '✎'),
+    ),
+    showCwd ? h('div', { class: 'card-cwd', title: s.cwd }, tildify(s.cwd, home)) : null,
     h(
       'div',
       { class: 'card-meta' },
@@ -52,11 +95,61 @@ function card(s: Session, home: string): HTMLElement {
   );
 }
 
+function group(g: Group, home: string, act: Actions): HTMLElement {
+  const p = g.project;
+  return h(
+    'section',
+    { class: 'project' },
+    h(
+      'header',
+      { class: 'project-head' },
+      h(
+        'div',
+        { class: 'project-title' },
+        h('h2', {}, p ? p.name : 'Other folders'),
+        p ? h('span', { class: 'project-path', title: p.path }, tildify(p.path, home)) : null,
+      ),
+      p
+        ? h(
+            'div',
+            { class: 'project-actions' },
+            h('button', { class: 'quiet', title: 'Remove from wrkpanel (folder and sessions are not touched)', onclick: () => act.removeProject(p) }, 'Remove'),
+            h('button', { onclick: () => act.newSession(p) }, '+ New session'),
+          )
+        : null,
+    ),
+    h(
+      'div',
+      { class: 'grid' },
+      ...(g.sessions.length
+        ? g.sessions.map((s) => card(s, home, p, act))
+        : [h('div', { class: 'empty' }, 'No sessions running.')]),
+    ),
+  );
+}
+
 export function listView(root: HTMLElement): Cleanup {
   document.title = 'wrkpanel';
-  const grid = h('div', { class: 'grid' });
+  const groups = h('div', { class: 'groups' });
   const status = h('div', { class: 'status' });
-  const dialog = newSessionDialog();
+
+  const addProject = addProjectDialog(() => refreshNow());
+  const newSession = newSessionDialog((id) => navigate(`/s/${encodeURIComponent(id)}`));
+  const rename = renameDialog(() => refreshNow());
+
+  const act: Actions = {
+    newSession: (p) => newSession.open(p),
+    rename: (s) => rename.open(s.id, s.name),
+    async removeProject(p) {
+      if (!confirm(`Remove "${p.name}" from wrkpanel?\n\nThe folder is not touched, and running sessions keep running under "Other folders".`)) return;
+      try {
+        await api.removeProject(p.path);
+      } catch (err) {
+        alert(`Remove failed: ${(err as Error).message}`);
+      }
+      refreshNow();
+    },
+  };
 
   root.append(
     h(
@@ -66,113 +159,74 @@ export function listView(root: HTMLElement): Cleanup {
         'header',
         { class: 'list-head' },
         h('h1', {}, 'wrkpanel'),
-        h('button', { class: 'primary', onclick: () => dialog.open() }, 'New session'),
+        h('button', { class: 'primary', onclick: () => addProject.open() }, 'Add project'),
       ),
       status,
-      grid,
+      groups,
     ),
-    dialog.el,
+    addProject.el,
+    newSession.el,
+    rename.el,
   );
 
   let alive = true;
   let timer = 0;
   let lastKey = '';
+  let inflight = false;
+  let again = false; // refreshNow() came in while a request was running
 
   async function refresh(): Promise<void> {
+    if (inflight) {
+      again = true;
+      return;
+    }
+    inflight = true;
     try {
-      const { home, sessions } = await api.sessions();
+      const { home, projects, sessions } = await api.sessions();
       if (!alive) return;
       status.textContent = '';
       status.className = 'status';
       // Re-render only when something visible changed (keeps hover/focus stable), but uptime ticks.
-      const key = JSON.stringify(
+      const key = JSON.stringify([
+        projects.map((p) => p.path),
         sessions.map((s) => [s.id, s.name, s.cwd, s.attached > 0, uptime(s.created), s.status?.state, s.status?.detail, s.status && uptime(s.status.since)]),
-      );
+      ]);
       if (key !== lastKey) {
         lastKey = key;
-        grid.replaceChildren(
-          ...(sessions.length
-            ? sessions.map((s) => card(s, home))
-            : [h('div', { class: 'empty' }, 'No sessions running. Start one with New session.')]),
+        const list = groupSessions(projects, sessions);
+        groups.replaceChildren(
+          ...(list.length
+            ? list.map((g) => group(g, home, act))
+            : [h('div', { class: 'empty' }, 'No projects yet. Add a project folder, then start sessions in it.')]),
         );
       }
     } catch (err) {
       if (!alive) return;
       status.textContent = `Can't reach the wrkpanel server: ${(err as Error).message}`;
       status.className = 'status error';
+    } finally {
+      inflight = false;
     }
-    if (alive) timer = window.setTimeout(refresh, REFRESH_MS);
+    if (!alive) return;
+    if (again) {
+      again = false;
+      refresh();
+    } else {
+      timer = window.setTimeout(refresh, REFRESH_MS);
+    }
+  }
+
+  function refreshNow(): void {
+    clearTimeout(timer);
+    refresh();
   }
   refresh();
 
   return () => {
     alive = false;
     clearTimeout(timer);
-    dialog.el.remove();
+    addProject.el.remove();
+    newSession.el.remove();
+    rename.el.remove();
   };
-}
-
-function newSessionDialog(): { el: HTMLDialogElement; open: () => void } {
-  const name = h('input', { name: 'name', required: true, maxlength: '60', placeholder: 'e.g. billing refactor', autocomplete: 'off' });
-  const cwd = h('input', { name: 'cwd', required: true, list: 'wp-folders', placeholder: '~/Projects/my-app', autocomplete: 'off' });
-  const datalist = h('datalist', { id: 'wp-folders' });
-  const cont = h('input', { type: 'checkbox', name: 'continue' });
-  const error = h('div', { class: 'form-error' });
-  const submit = h('button', { type: 'submit', class: 'primary' }, 'Start');
-  let home = '';
-
-  // Default the name to the folder's basename when the name is still empty.
-  cwd.addEventListener('change', () => {
-    if (!name.value.trim()) name.value = cwd.value.replace(/\/+$/, '').split('/').pop() ?? '';
-  });
-
-  const form = h(
-    'form',
-    { method: 'dialog', class: 'form' },
-    h('h2', {}, 'New session'),
-    h('label', {}, 'Project folder', cwd),
-    datalist,
-    h('label', {}, 'Name', name),
-    h('label', { class: 'check' }, cont, 'Continue last conversation in this folder'),
-    error,
-    h(
-      'div',
-      { class: 'form-actions' },
-      h('button', { type: 'button', onclick: () => el.close() }, 'Cancel'),
-      submit,
-    ),
-  );
-
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    error.textContent = '';
-    submit.disabled = true;
-    try {
-      const s = await api.create(name.value, cwd.value, cont.checked);
-      el.close();
-      navigate(`/s/${encodeURIComponent(s.id)}`);
-    } catch (err) {
-      error.textContent = (err as Error).message;
-    } finally {
-      submit.disabled = false;
-    }
-  });
-
-  const el = h('dialog', { class: 'dialog' }, form);
-
-  async function open(): Promise<void> {
-    form.reset();
-    error.textContent = '';
-    el.showModal();
-    cwd.focus();
-    try {
-      const r = await api.folders();
-      home = r.home;
-      datalist.replaceChildren(...r.folders.map((f) => h('option', { value: tildify(f, home) })));
-    } catch {
-      /* suggestions are optional */
-    }
-  }
-
-  return { el, open };
 }

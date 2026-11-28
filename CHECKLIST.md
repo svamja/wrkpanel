@@ -133,6 +133,17 @@ session). The **needs a browser check** items can only be confirmed by hand in a
       approve, question + Esc, Esc before the reply, 12 s tool run, origin rules
 - [x] **Browser check passed:** how the badges look on the cards
 
+### 6. Projects and renaming
+- [x] Projects: folders kept in `~/.config/wrkpanel/projects.json` (atomic write; `WRKPANEL_DATA` overrides).
+      `POST /api/projects` (400 missing folder, 409 duplicate), `DELETE /api/projects?path=` (404 unknown).
+      `GET /api/sessions` now returns `projects` too
+- [x] List groups sessions under the deepest project folder holding their cwd; the rest go under
+      "Other folders". Removing a project never touches its sessions
+- [x] New session is started from a project (name only); the top-level button is now Add project
+- [x] `PATCH /api/sessions/:id {name}` sets `@wp_name`; id and URL unchanged. ✎ on cards and in the terminal bar
+- [x] Tested headless (curl, separate socket/port/data dir)
+- [ ] **Needs a browser check:** grouping, the three dialogs, ✎ on hover, rename from the terminal bar
+
 ### Out of scope for the MVP
 - Sessions started from a plain terminal (shell alias that uses the wrkpanel socket)
 - Browsing and resuming past sessions (`claude --resume`)

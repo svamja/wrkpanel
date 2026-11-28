@@ -34,13 +34,20 @@ Other scripts:
 | `npm run serve` | Start the built server without opening a browser |
 | `npm run typecheck` | Typecheck server and page |
 
-Set `WRKPANEL_PORT` to use a different port. `WRKPANEL_SOCKET` picks a different tmux socket, for running a
-test server next to your real one without touching its sessions.
+Set `WRKPANEL_PORT` to use a different port. `WRKPANEL_SOCKET` picks a different tmux socket and
+`WRKPANEL_DATA` a different data folder, for running a test server next to your real one without touching
+its sessions or project list.
 
 ## Using it
 
-- **New session**: pick a project folder (suggestions come from your recent Claude projects) and a name.
-  Tick "continue last conversation" to start with `claude --continue`.
+- **Add project**: pick a folder (suggestions come from your recent Claude projects). Sessions are grouped
+  under their project. The list is kept in `~/.config/wrkpanel/projects.json` (`WRKPANEL_DATA` moves it).
+  **Remove** only drops it from wrkpanel; the folder and any running sessions are left alone, and those
+  sessions show under **Other folders**.
+- **+ New session** in a project: give it a name. Tick "continue last conversation" to start with
+  `claude --continue`.
+- **Rename** with ✎ on a card (shows on hover) or in the terminal bar. Only the shown name changes; the
+  session id and its URL stay the same.
 - **Back** or closing the tab detaches only that view. Claude keeps working.
 - **Terminate** runs `tmux kill-session`. Other open views show "Session ended".
 - You can also attach from a real terminal: `tmux -L wrkpanel attach -t wp-<name>`.
@@ -98,13 +105,15 @@ Anyone with a shell on your Mac as your user can still reach the port. That's th
 ```
 server/
   index.ts     HTTP + WebSocket routes, Origin/Host checks, static page, startup
-  tmux.ts      list / create / kill sessions, binary lookup, folder suggestions
+  tmux.ts      list / create / rename / kill sessions, binary lookup, folder suggestions
+  projects.ts  project list (JSON file in ~/.config/wrkpanel)
   attach.ts    node-pty <-> WebSocket bridge
   status.ts    status badges: hook events -> state, interrupt / approval detection
   config.ts    port, socket name, paths
 web/
   main.ts      router: "/" list, "/s/:id" terminal
-  list.ts      session cards, New session dialog
+  list.ts      sessions grouped by project, cards
+  dialogs.ts   Add project / New session / Rename dialogs
   term.ts      xterm.js view, Back / Terminate bar, reconnect
   api.ts       fetch helpers
 tmux.conf      config for the wrkpanel tmux socket only

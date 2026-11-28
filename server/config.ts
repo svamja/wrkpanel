@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -20,6 +21,9 @@ export const SOCKET = process.env.WRKPANEL_SOCKET || 'wrkpanel';
 export const TMUX_CONF = join(ROOT, 'tmux.conf');
 /** Claude Code hooks passed to every session with `claude --settings`; they report status to /api/hooks. */
 export const HOOKS_FILE = join(ROOT, 'claude-hooks.json');
+/** Where wrkpanel keeps its own data (the project list). Override for testing, like WRKPANEL_SOCKET. */
+export const DATA_DIR = process.env.WRKPANEL_DATA || join(homedir(), '.config', 'wrkpanel');
+export const PROJECTS_FILE = join(DATA_DIR, 'projects.json');
 export const WEB_DIR = join(ROOT, 'dist', 'web');
 /** `--dev`: Vite serves the page on :5173 (allowed as an origin); the server serves no static files. */
 export const DEV = process.argv.includes('--dev');

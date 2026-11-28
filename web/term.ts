@@ -3,6 +3,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal } from '@xterm/xterm';
 import { api, h, tildify } from './api';
+import { renameDialog } from './dialogs';
 import { navigate, type Cleanup } from './main';
 
 const MAX_BACKOFF_MS = 5000;
@@ -13,6 +14,18 @@ export function termView(root: HTMLElement, id: string): Cleanup {
   const state = h('span', { class: 'bar-state' }, 'connecting…');
   const host = h('div', { class: 'term-host' });
   const overlay = h('div', { class: 'overlay', hidden: true });
+
+  const rename = renameDialog((_id, name) => {
+    title.textContent = name;
+    document.title = `${name} · wrkpanel`;
+  });
+  // Focus goes back to the terminal when the dialog closes, so typing reaches Claude again.
+  rename.el.addEventListener('close', () => term.focus());
+  const renameBtn = h(
+    'button',
+    { class: 'icon', title: 'Rename', 'aria-label': 'Rename session', onclick: () => rename.open(id, title.textContent ?? '') },
+    '✎',
+  );
 
   const terminate = h(
     'button',
@@ -41,12 +54,13 @@ export function termView(root: HTMLElement, id: string): Cleanup {
         'header',
         { class: 'bar' },
         h('a', { class: 'button', href: '/', 'data-nav': true, title: 'Back to the list (session keeps running)' }, '← Back'),
-        h('div', { class: 'bar-title' }, title, where),
+        h('div', { class: 'bar-title' }, title, renameBtn, where),
         state,
         terminate,
       ),
       h('div', { class: 'term-wrap' }, host, overlay),
     ),
+    rename.el,
   );
 
   const term = new Terminal({
@@ -111,6 +125,7 @@ export function termView(root: HTMLElement, id: string): Cleanup {
     state.textContent = 'ended';
     state.className = 'bar-state ended';
     terminate.disabled = true;
+    renameBtn.disabled = true;
     overlay.replaceChildren(
       h('div', { class: 'overlay-box' }, h('p', {}, 'Session ended.'), h('a', { class: 'button primary', href: '/', 'data-nav': true }, 'Back to sessions')),
     );

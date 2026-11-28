@@ -226,22 +226,31 @@ export interface CreateInput {
   continue?: unknown;
 }
 
-export async function createSession(input: CreateInput): Promise<Session> {
-  if (typeof input.name !== 'string' || typeof input.cwd !== 'string') {
-    throw new HttpError(400, 'name and cwd are required');
-  }
-  // Strip control characters; tmux option values and card text stay clean.
-  const name = input.name.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 60);
-  if (!name) throw new HttpError(400, 'name is required');
-
-  const cwd = resolve(expandHome(input.cwd.trim()));
+/** Resolve "~/x", relative bits and trailing slashes; throw 400 unless it is an existing folder. */
+export function folderPath(input: unknown): string {
+  if (typeof input !== 'string' || !input.trim()) throw new HttpError(400, 'folder is required');
+  const path = resolve(expandHome(input.trim()));
   let isDir = false;
   try {
-    isDir = statSync(cwd).isDirectory();
+    isDir = statSync(path).isDirectory();
   } catch {
     /* missing */
   }
-  if (!isDir) throw new HttpError(400, `folder does not exist: ${cwd}`);
+  if (!isDir) throw new HttpError(400, `folder does not exist: ${path}`);
+  return path;
+}
+
+/** A session name from the browser: control characters stripped (tmux option values and card text stay clean). */
+function cleanName(input: unknown): string {
+  if (typeof input !== 'string') throw new HttpError(400, 'name is required');
+  const name = input.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 60);
+  if (!name) throw new HttpError(400, 'name is required');
+  return name;
+}
+
+export async function createSession(input: CreateInput): Promise<Session> {
+  const name = cleanName(input.name);
+  const cwd = folderPath(input.cwd);
 
   const slug = slugify(name) || 'session';
   const taken = new Set((await listSessions()).map((s) => s.id));
@@ -265,6 +274,15 @@ export async function createSession(input: CreateInput): Promise<Session> {
   await setStatus(id, status);
 
   return { id, name, cwd, created: Date.now(), attached: 0, status };
+}
+
+/** Change the shown name. The id (and so the page URL) stays the same. */
+export async function renameSession(id: string, input: unknown): Promise<string> {
+  assertId(id);
+  const name = cleanName(input);
+  if (!(await sessionExists(id))) throw new HttpError(404, 'session not found');
+  await tmux(['set-option', '-t', `=${id}:`, '--', '@wp_name', name]);
+  return name;
 }
 
 export async function killSession(id: string): Promise<void> {
