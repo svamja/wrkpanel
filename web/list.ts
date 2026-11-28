@@ -1,6 +1,6 @@
 import { api, duration, h, tildify, uptime, type Artifact, type EndedSession, type Project, type Session, type Status, type Todo } from './api';
 import { addProjectDialog, artifactList, artifactsDialog, newSessionDialog, renameDialog, todoDialog, todoInfoDialog } from './dialogs';
-import { navigate, projectPath, type Cleanup } from './main';
+import { navigate, openSession, projectPath, sessionPath, type Cleanup } from './main';
 import { usageMeter } from './usage';
 
 /** How often a visible list refreshes. A hidden tab doesn't poll; it refreshes when shown again. */
@@ -118,7 +118,7 @@ function card(s: Session, home: string, project: Project | null, act: Actions): 
     { class: 'card', draggable: 'true', 'data-key': s.uid },
     // A stretched link (see .card-link) so the rename button can sit inside the card without nesting in <a>.
     // Not draggable itself: a drag moves the whole card (see sortable).
-    h('a', { class: 'card-link', href: `/s/${encodeURIComponent(s.id)}`, 'data-nav': true, draggable: 'false', 'aria-label': `Open ${s.name}` }),
+    h('a', { class: 'card-link', href: sessionPath(s.id), target: '_blank', draggable: 'false', 'aria-label': `Open ${s.name}` }),
     h(
       'div',
       { class: 'card-top' },
@@ -393,7 +393,10 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
   const status = h('div', { class: 'status' });
 
   const addProject = addProjectDialog(() => refreshNow());
-  const newSession = newSessionDialog((id) => navigate(`/s/${encodeURIComponent(id)}`));
+  const newSession = newSessionDialog((id) => {
+    openSession(id);
+    refreshNow(); // its card, for when this tab comes back into view
+  });
   const rename = renameDialog(() => refreshNow());
   const todo = todoDialog(() => refreshNow());
   const todoInfo = todoInfoDialog();
@@ -441,7 +444,8 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
       button.disabled = true;
       try {
         const s = await api.startTodo(t.id);
-        navigate(`/s/${encodeURIComponent(s.id)}`);
+        openSession(s.id);
+        refreshNow(); // the todo is now a running session's card
       } catch (err) {
         button.disabled = false;
         alert(`Start failed: ${(err as Error).message}`);

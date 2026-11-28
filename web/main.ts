@@ -8,11 +8,29 @@ export type Cleanup = () => void;
 const app = document.getElementById('app')!;
 let cleanup: Cleanup | null = null;
 
-/** Where a terminal's Back goes: the list or project page it was opened from ("/" when opened directly). */
+/** Where a session view falls back to when its tab can't be closed: the list or project page it was opened from ("/" when opened directly). */
 let back = '/';
 
-export function backPath(): string {
-  return back;
+/** A session's URL. */
+export function sessionPath(id: string): string {
+  return `/s/${encodeURIComponent(id)}`;
+}
+
+/**
+ * Opens a session in a new tab. Called after an API call, so a strict popup blocker may refuse it;
+ * then the session opens in this tab instead.
+ */
+export function openSession(id: string): void {
+  if (!window.open(sessionPath(id), '_blank')) navigate(sessionPath(id));
+}
+
+/**
+ * Closes a session's tab. Browsers only let a page close a tab it opened or that has no history
+ * (as with a link's new tab); otherwise this goes back to the page the session was opened from.
+ */
+export function closeTab(): void {
+  window.close();
+  if (!window.closed) navigate(back);
 }
 
 /** The project page's URL. */
