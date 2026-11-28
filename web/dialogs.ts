@@ -9,24 +9,28 @@ export interface FormDialog {
 
 /**
  * A modal form: title, fields, an error line, Cancel / submit. `onSubmit` throws to show its message
- * in the error line; the submit button is disabled while it runs.
+ * in the error line; the buttons are disabled while it runs. `alt` adds a second submit button on the
+ * left (`alt` is true when it was the one pressed); Enter still presses the main one, which comes
+ * first in the form.
  */
 export function formDialog(opts: {
   submit: string;
+  alt?: string;
   fields: Node[];
-  onSubmit: (close: () => void) => Promise<void>;
+  onSubmit: (close: () => void, alt: boolean) => Promise<void>;
   onOpen?: () => void;
 }): FormDialog {
   const title = h('h2', {});
   const error = h('div', { class: 'form-error' });
   const submit = h('button', { type: 'submit', class: 'primary' }, opts.submit);
+  const alt = opts.alt ? h('button', { type: 'submit', class: 'form-alt' }, opts.alt) : null;
   const form = h(
     'form',
     { method: 'dialog', class: 'form' },
     title,
     ...opts.fields,
     error,
-    h('div', { class: 'form-actions' }, h('button', { type: 'button', onclick: () => el.close() }, 'Cancel'), submit),
+    h('div', { class: 'form-actions' }, h('button', { type: 'button', onclick: () => el.close() }, 'Cancel'), submit, alt),
   );
   const el = h('dialog', { class: 'dialog' }, form);
   const close = () => el.close();
@@ -35,12 +39,14 @@ export function formDialog(opts: {
     e.preventDefault();
     error.textContent = '';
     submit.disabled = true;
+    if (alt) alt.disabled = true;
     try {
-      await opts.onSubmit(close);
+      await opts.onSubmit(close, alt !== null && e.submitter === alt);
     } catch (err) {
       error.textContent = (err as Error).message;
     } finally {
       submit.disabled = false;
+      if (alt) alt.disabled = false;
     }
   });
 
@@ -133,7 +139,8 @@ export function renameDialog(onRenamed: (id: string, name: string) => void): {
 
 /**
  * Add or edit a todo: a title and a note parked under a project. ▶ on its card later starts a session
- * with both as the first prompt. ⌘/Ctrl+Enter in the note saves.
+ * with both as the first prompt; "Save & Start" here saves and starts it in one go (the list stays,
+ * the new session shows up in the todo's place). ⌘/Ctrl+Enter in the note saves.
  */
 export function todoDialog(onSaved: () => void): {
   el: HTMLDialogElement;
@@ -145,10 +152,22 @@ export function todoDialog(onSaved: () => void): {
   let editing: Todo | null = null;
   const d = formDialog({
     submit: 'Save',
+    alt: '▶ Save & Start',
     fields: [h('label', {}, 'Title', title), h('label', {}, 'Note', text)],
-    async onSubmit(close) {
-      if (editing) await api.updateTodo(editing.id, title.value, text.value);
-      else if (project) await api.addTodo(project.path, title.value, text.value);
+    async onSubmit(close, start) {
+      let saved: Todo | null = null;
+      if (editing) saved = await api.updateTodo(editing.id, title.value, text.value);
+      else if (project) saved = await api.addTodo(project.path, title.value, text.value);
+      if (!saved) return;
+      editing = saved; // a failed start below leaves it saved: pressing again updates, not adds
+      if (start) {
+        try {
+          await api.startTodo(saved.id);
+        } catch (err) {
+          onSaved(); // the card shows the saved todo
+          throw new Error(`Saved, but the session did not start: ${(err as Error).message}`);
+        }
+      }
       close();
       onSaved();
     },

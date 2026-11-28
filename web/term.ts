@@ -9,9 +9,10 @@ import { backPath, navigate, type Cleanup } from './main';
 const MAX_BACKOFF_MS = 5000;
 /**
  * How often the Artifacts button re-reads the session's links (Claude may publish one any time; the
- * Stop hook keeps them after each turn anyway). Paused while the tab is hidden.
+ * Stop hook keeps them after each turn anyway). Paused while the tab is hidden. Going back needs no
+ * extra sync: the list page syncs every live session's links each time it loads.
  */
-const ARTIFACTS_MS = 15_000;
+const ARTIFACTS_MS = 60_000;
 
 export function termView(root: HTMLElement, id: string): Cleanup {
   const back = backPath(); // the list or project page this session was opened from

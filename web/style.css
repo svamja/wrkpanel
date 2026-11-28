@@ -297,6 +297,9 @@ button:disabled { opacity: 0.5; cursor: default; }
 .form-error { color: var(--danger); font-size: 13px; min-height: 1em; }
 .form-error:empty { display: none; }
 .form-actions { display: flex; justify-content: flex-end; gap: 8px; }
+/* A second submit button (e.g. Save & Start): after the main one in the form, shown on the left. */
+.form-actions .form-alt { order: -1; margin-right: auto; color: var(--accent); }
+.form-actions .form-alt:hover { border-color: var(--accent); }
 
 /* ---------- session ---------- */
 .session { display: flex; flex-direction: column; height: 100%; background: var(--term-bg); }
