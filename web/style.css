@@ -415,17 +415,16 @@ button.type-open:focus-visible { outline: 2px solid var(--accent); }
 /* drag and drop: the card being dragged stays in the grid as a faded placeholder */
 .card.dragging { opacity: 0.35; }
 
-/* ---------- usage meter (usage.ts): Week and Session rows, time and usage batteries ---------- */
+/* ---------- usage meter (usage.ts): Week and Session columns, time battery over usage battery ---------- */
 .usage {
   /* own amber and red: --warn and --danger are too close to tell apart in a small cell */
   --meter-amber: #e09a10;
   --meter-red: #dc2626;
-  display: grid;
-  /* name, then battery and value for time and for usage: values line up although Week has more bars */
-  grid-template-columns: auto auto auto auto auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  column-gap: 14px;
-  row-gap: 4px;
+  column-gap: 22px;
+  row-gap: 6px;
   font-size: 12px;
   color: var(--muted);
   margin: 0 16px;
@@ -436,7 +435,15 @@ button.type-open:focus-visible { outline: 2px solid var(--accent); }
   .usage { --meter-amber: #fbbf24; --meter-red: #f87171; }
 }
 .usage-stale { opacity: 0.55; }
-.usage-name { font-weight: 600; color: var(--text); }
+/* name to the left of both rows, then battery and value: the time and usage bars sit on top of each other */
+.usage-win {
+  display: grid;
+  grid-template-columns: auto auto auto;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 4px;
+}
+.usage-name { grid-row: span 2; font-weight: 600; color: var(--text); }
 .usage-meter, .usage-none { grid-column: span 2; }
 .usage-meter { display: grid; grid-template-columns: subgrid; align-items: center; column-gap: 6px; cursor: default; }
 .usage-val { min-width: 4.5em; }

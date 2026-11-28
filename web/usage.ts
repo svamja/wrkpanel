@@ -1,11 +1,12 @@
 import { h } from './api';
 
 /**
- * Plan usage on top of the list pages, as four batteries that drain toward empty:
+ * Plan usage on top of the list pages, as four batteries that drain toward empty. Week and Session sit
+ * side by side, each with its time battery over its usage battery so their bars line up:
  *
- *            time left            usage left
- *   Week     7 bars, one a day    7 bars, 1/7 of the weekly quota each
- *   Session  5 bars, one an hour  5 bars, 1/5 of the session quota each
+ *               Week                                 Session
+ *   time left   7 bars, one a day                    5 bars, one an hour
+ *   usage left  7 bars, 1/7 of the weekly quota each 5 bars, 1/5 of the session quota each
  *
  * The current bar fills partly. Usage bars are green while on pace with elapsed time, amber once usage
  * runs ahead of it (the quota would run out before the reset), red at 90% used. The numbers come from
@@ -59,13 +60,10 @@ function when(ms: number): string {
   return new Date(ms).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 }
 
-/** One row: the time battery and the usage battery of a window `span` ms long, in `cells` bars. */
-function row(label: string, w: Window | null, span: number, cells: number, now: number): HTMLElement[] {
+/** One column: the time battery over the usage battery of a window `span` ms long, in `cells` bars. */
+function column(label: string, w: Window | null, span: number, cells: number, now: number): HTMLElement {
   const name = h('span', { class: 'usage-name' }, label);
-  if (!w) {
-    const none = h('span', { class: 'usage-none' }, 'no data');
-    return [name, none, h('span', { class: 'usage-none' })];
-  }
+  if (!w) return h('div', { class: 'usage-win' }, name, h('span', { class: 'usage-none' }, 'no data'));
   const fresh = w.resetsAt <= now; // the window ran out: the next message starts a new one at 0%
   const timeLeft = fresh ? span : clamp(w.resetsAt - now, 0, span);
   const used = fresh ? 0 : w.used;
@@ -94,7 +92,7 @@ function row(label: string, w: Window | null, span: number, cells: number, now: 
     battery(cells, ((100 - used) / 100) * cells, tone),
     h('span', { class: 'usage-val' }, `${Math.round(100 - used)}%`),
   );
-  return [name, time, usage];
+  return h('div', { class: 'usage-win' }, name, time, usage);
 }
 
 /** The usage meter. It polls on its own, pauses while the tab is hidden and stops once it leaves the page. */
@@ -117,8 +115,8 @@ export function usageMeter(): HTMLElement {
     el.className = `usage${age > STALE_MS ? ' usage-stale' : ''}`;
     el.title = `Updated ${duration(age)} ago${age > STALE_MS ? ': it may be behind until a session replies again' : ''}.`;
     el.replaceChildren(
-      ...row('Week', data.week, 7 * DAY, 7, now),
-      ...row('Session', data.session, 5 * HOUR, 5, now),
+      column('Week', data.week, 7 * DAY, 7, now),
+      column('Session', data.session, 5 * HOUR, 5, now),
     );
   }
 
