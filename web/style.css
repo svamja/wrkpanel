@@ -364,7 +364,8 @@ button:disabled { opacity: 0.5; cursor: default; }
   --meter-amber: #e09a10;
   --meter-red: #dc2626;
   display: grid;
-  grid-template-columns: auto auto auto;
+  /* name, then battery and value for time and for usage: values line up although Week has more bars */
+  grid-template-columns: auto auto auto auto auto;
   align-items: center;
   column-gap: 14px;
   row-gap: 4px;
@@ -379,7 +380,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 .usage-stale { opacity: 0.55; }
 .usage-name { font-weight: 600; color: var(--text); }
-.usage-meter { display: inline-flex; align-items: center; gap: 6px; cursor: default; }
+.usage-meter, .usage-none { grid-column: span 2; }
+.usage-meter { display: grid; grid-template-columns: subgrid; align-items: center; column-gap: 6px; cursor: default; }
 .usage-val { min-width: 4.5em; }
 .usage-idle .batt { opacity: 0.45; }
 .batt { display: inline-flex; align-items: center; gap: 2px; }

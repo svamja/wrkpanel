@@ -64,7 +64,7 @@ function row(label: string, w: Window | null, span: number, cells: number, now: 
   const name = h('span', { class: 'usage-name' }, label);
   if (!w) {
     const none = h('span', { class: 'usage-none' }, 'no data');
-    return [name, none, h('span')];
+    return [name, none, h('span', { class: 'usage-none' })];
   }
   const fresh = w.resetsAt <= now; // the window ran out: the next message starts a new one at 0%
   const timeLeft = fresh ? span : clamp(w.resetsAt - now, 0, span);
