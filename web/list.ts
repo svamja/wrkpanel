@@ -443,9 +443,8 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
     async startTodo(t, button) {
       button.disabled = true;
       try {
-        const s = await api.startTodo(t.id);
-        openSession(s.id);
-        refreshNow(); // the todo is now a running session's card
+        await api.startTodo(t.id);
+        refreshNow(); // the todo is now a running session's card; clicking it opens the session
       } catch (err) {
         button.disabled = false;
         alert(`Start failed: ${(err as Error).message}`);

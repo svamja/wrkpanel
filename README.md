@@ -53,7 +53,7 @@ its sessions or project list.
 - **+ New session** in a project: give it a name. Tick "continue last conversation" to start with
   `claude --continue`.
 - **+ Todo** in a project parks a session for later: a title and a note. It shows as a dashed card in the
-  project; click it to edit, ✕ to delete. **▶ Start** opens a new session named after the title, sends
+  project; click it to edit, ✕ to delete. **▶ Start** starts a new session named after the title (without opening it: click its card for that), sends
   the title and note as Claude's first message, and moves the todo onto the session: an **ⓘ** on its
   card (and in the terminal bar) shows the original title and note. Todos are kept in
   `wrkpanel.db` (max 12 KB each: the prompt goes through tmux, which refuses longer
