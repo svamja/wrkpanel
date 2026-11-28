@@ -30,9 +30,10 @@ function statusBadge(st: Status | null): HTMLElement {
     st.state === 'needs' && st.detail && st.detail !== 'question' ? `${st.detail} is waiting for approval` : statusLabel(st);
   return h(
     'span',
-    { class: `state state-${st.state}`, title: `${tip}, for ${uptime(st.since)}` },
+    { class: `state state-${st.state}`, title: `${tip}, for ${uptime(st.since)}`, 'aria-label': statusLabel(st) },
     h('span', { class: 'dot' }),
-    statusLabel(st),
+    // "working" and "waiting" read from the dot alone (the label stays in the tooltip)
+    st.state === 'needs' ? statusLabel(st) : null,
     st.state === 'working' ? null : h('span', { class: 'state-for' }, uptime(st.since)),
   );
 }

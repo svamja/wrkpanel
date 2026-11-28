@@ -124,7 +124,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .card-meta { display: flex; gap: 8px; align-items: center; margin-top: 10px; font-size: 12px; color: var(--muted); }
 .badge { border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; }
 
-/* status badge: working (green, pulsing) / waiting for you (amber) / needs approval or a question (accent) */
+/* status badge: working (green pulsing dot) / waiting for you (amber dot + time) / needs approval or a question (accent, with text) */
 .state {
   display: inline-flex;
   align-items: center;
