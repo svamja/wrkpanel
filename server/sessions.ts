@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { basename } from 'node:path';
 import { rekey, syncAll, syncSessions, type SyncTarget } from './artifacts.js';
 import { db } from './db.js';
+import { frontPos } from './order.js';
 import { transcriptOf } from './status.js';
 import * as tmux from './tmux.js';
 import { HttpError, type Session } from './tmux.js';
@@ -179,8 +180,8 @@ export interface StartInput {
   prompt?: string;
   /** The todo being started. */
   todoId?: string;
-  /** The todo's place among the cards, which the session takes over. Default: last. */
-  pos?: number;
+  /** Put the card first among its project's cards (a started todo). Default: last. */
+  front?: boolean;
 }
 
 /** Start a session: its record goes in first, so hooks from Claude's first second already find it. */
@@ -192,7 +193,7 @@ export async function startSession(input: StartInput): Promise<Session> {
   busy.add(uid);
   try {
     await endStale(id); // freeId picked an id no live session has: a record still running under it is stale
-    const pos = input.pos ?? Date.now();
+    const pos = input.front ? frontPos() : Date.now(); // no await from here to insert: no other card gets it
     const rec: SessionRecord = {
       uid, tmuxId: id, name, cwd,
       origin: input.prompt ? 'todo' : 'manual', originRef: input.todoId ?? null, prompt: input.prompt ?? null,

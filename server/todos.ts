@@ -97,7 +97,7 @@ export function removeTodo(id: string): void {
 /**
  * Start a todo: a new session in its project folder with the todo as the first prompt. The todo is
  * deleted before the (slow) tmux calls, so a double click or a second tab can't start it twice, and
- * put back if the session fails to start. The session takes the todo's place among the cards.
+ * put back if the session fails to start. The session's card goes first in the project.
  */
 export async function startTodo(id: string): Promise<Session> {
   assertTodoId(id);
@@ -105,7 +105,7 @@ export async function startTodo(id: string): Promise<Session> {
   if (!todo) throw new HttpError(404, 'todo not found');
   if (!db().prepare('DELETE FROM todos WHERE id = ?').run(id).changes) throw new HttpError(404, 'todo not found');
   try {
-    return await startSession({ name: todo.title, cwd: todo.project, prompt: promptOf(todo), todoId: todo.id, pos: todo.pos });
+    return await startSession({ name: todo.title, cwd: todo.project, prompt: promptOf(todo), todoId: todo.id, front: true });
   } catch (err) {
     insert(todo);
     throw err;

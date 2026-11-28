@@ -68,8 +68,8 @@ its sessions or project list.
   (started by wrkpanel since badges) have a transcript to read. Templates that Claude only looked at
   (Artifact types, quickstart) are not listed.
 - **Card order**: sessions and todos share one order in each project, and nothing reorders them by
-  itself (not status, not activity). A new card goes last; a started todo's session takes the todo's
-  place. Drag a card onto another to move it there (left half: before it, right half: after it); Esc or
+  itself (not status, not activity). A new card goes last; a started todo's session goes first (the
+  other cards keep their order). Drag a card onto another to move it there (left half: before it, right half: after it); Esc or
   dropping outside the project puts it back. With a card focused, **Alt+←/→** (or ↑/↓) moves it one place.
   The order is kept in `wrkpanel.db`.
 - **Usage** (top of the page): your plan limits as four batteries that drain toward empty. **Week**: 7

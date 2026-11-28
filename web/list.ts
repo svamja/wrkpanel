@@ -30,7 +30,7 @@ function statusBadge(st: Status | null): HTMLElement {
   );
 }
 
-/** One card in a project's grid. Sessions and todos share one order (pos), changed only by drag and drop. */
+/** One card in a project's grid. Sessions and todos share one order (pos): new cards go last, started todos first, drag and drop moves any. */
 type Card = { kind: 'session'; key: string; s: Session } | { kind: 'todo'; key: string; t: Todo };
 
 interface Group {
