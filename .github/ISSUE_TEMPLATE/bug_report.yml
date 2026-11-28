@@ -1,0 +1,53 @@
+name: Bug report
+description: Something in wrkpanel doesn't work
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Badges, Esc detection, artifact links and the usage meter read Claude Code's transcript format and
+        screen text. A Claude Code update can change those, so the versions below help a lot.
+        Security problems: please report them privately instead (see SECURITY.md).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+  - type: input
+    id: claude
+    attributes:
+      label: claude --version
+    validations:
+      required: true
+  - type: input
+    id: tmux
+    attributes:
+      label: tmux -V
+    validations:
+      required: true
+  - type: input
+    id: node
+    attributes:
+      label: node -v
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS and version
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: wrkpanel commit (git rev-parse --short HEAD)
+  - type: textarea
+    id: log
+    attributes:
+      label: Server output
+      description: What `npm start` printed, and any errors in the browser console.
+      render: text

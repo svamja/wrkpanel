@@ -115,15 +115,20 @@ function isNoServer(err: unknown): boolean {
  */
 export async function init(): Promise<{ tmux: string; tmuxVersion: string; claude: string }> {
   const brewDirs = ['/opt/homebrew/bin', '/usr/local/bin'];
+  const mac = process.platform === 'darwin';
   const t = await resolveBin('tmux', brewDirs);
-  if (!t) throw new Error('tmux is not installed. Install it with: brew install tmux');
+  if (!t) {
+    throw new Error(
+      `tmux is not installed. Install it with ${mac ? 'brew install tmux' : 'your package manager (e.g. sudo apt install tmux)'}`,
+    );
+  }
   tmuxBin = t;
 
   const { stdout } = await pexec(tmuxBin, ['-V']);
   const version = stdout.trim();
   const m = version.match(/(\d+)\.(\d+)/);
   if (!m || Number(m[1]) < 3 || (Number(m[1]) === 3 && Number(m[2]) < 2)) {
-    throw new Error(`${version} is too old; wrkpanel needs tmux 3.2 or newer (brew upgrade tmux)`);
+    throw new Error(`${version} is too old; wrkpanel needs tmux 3.2 or newer${mac ? ' (brew upgrade tmux)' : ''}`);
   }
 
   const c = await resolveBin('claude', [join(homedir(), '.local', 'bin'), join(homedir(), '.claude', 'local'), ...brewDirs]);

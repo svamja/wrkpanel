@@ -1,31 +1,36 @@
 # wrkpanel
 
-A local web panel for Claude Code sessions. It lists the Claude sessions running in tmux, opens any of them
-as a full terminal in your browser, and lets you go back (the session keeps running) or terminate it.
-No login: it listens on `127.0.0.1:7777` only.
+A browser panel for the Claude Code sessions on your machine. Start a session in any project folder,
+see at a glance which ones are working, waiting for you or asking for approval, and open any of them as
+a full terminal in a browser tab. Sessions run in tmux, so closing the tab or restarting wrkpanel never
+stops Claude.
+
+<!-- TODO: screenshot of the list and a terminal view: ![wrkpanel](docs/screenshot.png) -->
+
+```sh
+git clone https://github.com/svamja/wrkpanel && cd wrkpanel
+npm install
+npm start          # builds, starts on http://localhost:7777 and opens the browser
+```
 
 ```
 browser (xterm.js) ──WebSocket──▶ wrkpanel server (Node) ──node-pty──▶ tmux attach ──▶ tmux -L wrkpanel ──▶ claude
 ```
 
-tmux keeps the sessions alive and the browser is only a viewer, so closing a tab or restarting wrkpanel
-never kills Claude. Only **Terminate** (or Claude exiting) ends a session.
+No login: it listens on `127.0.0.1:7777` only. Read [Trust model](#trust-model) before you change that.
+
+wrkpanel is an independent project, not made by or affiliated with Anthropic.
 
 ## Requirements
 
-- macOS (Linux should work too, untested)
-- Node.js 20+
-- tmux 3.2+ (`brew install tmux`)
-- Claude Code CLI (`claude`) on your PATH
+- macOS. Linux is experimental: it builds in CI but hasn't been used day to day. On Linux, `node-pty`
+  compiles from source and needs python3, make and a C++ compiler.
+- Node.js 22.13 or newer (`.nvmrc` pins 22)
+- tmux 3.2 or newer (`brew install tmux`)
+- Claude Code CLI (`claude`) on your PATH. Tested with Claude Code 2.1.332; see [Compatibility](#compatibility).
+- `curl` and `bash` (the hooks and status line that report to wrkpanel use them)
 
-## Run
-
-```sh
-npm install
-npm start          # builds, starts on http://localhost:7777 and opens the browser
-```
-
-Other scripts:
+## Scripts
 
 | Script | Does |
 | --- | --- |
@@ -47,8 +52,7 @@ its sessions or project list.
 - **Project page**: click a project's name (the **›** next to it) for its own page: its cards (running
   sessions and todos, in the same order as on the list), and the sessions that ended (latest 100, with how many there are in all). An ended row shows
   how it ended (**terminated** in wrkpanel, **exited** when Claude quit, **gone** when killed outside
-  wrkpanel), when, how long it ran, its artifacts and, for a started todo, **ⓘ** with the todo. A session
-  opened from the project page goes **Back** to it. Ended sessions in a nested project show only on that
+  wrkpanel), when, how long it ran, its artifacts and, for a started todo, **ⓘ** with the todo. Ended sessions in a nested project show only on that
   project's page, like running ones.
 - **+ New session** in a project: give it a name. Tick "continue last conversation" to start with
   `claude --continue`.
@@ -93,7 +97,8 @@ its sessions or project list.
   API-key sessions have no plan limits, so they report nothing.
 - **Rename** with ✎ on a card (shows on hover) or in the terminal bar. Only the shown name changes; the
   session id and its URL stay the same.
-- **Back** or closing the tab detaches only that view. Claude keeps working.
+- **Open** a card: the session opens in a new tab. **✕** in its bar (or closing the tab) detaches only
+  that view; Claude keeps working.
 - **Terminate** runs `tmux kill-session`. Other open views show "Session ended".
 - You can also attach from a real terminal: `tmux -L wrkpanel attach -t wp-<name>`.
 - **Session records**: every session also gets a record in `wrkpanel.db` that outlives tmux: a stable uid
@@ -140,7 +145,15 @@ Two moments fire no hook, so the server fills them in each time the list refresh
 Both use Claude Code's internal transcript format and screen text. If a Claude update changes those, the
 fallbacks stop working and a badge can stay on "working" after an Esc until your next prompt.
 
-## Security
+## Trust model
+
+In plain words: **anyone who can reach port 7777 as you can type into your Claude sessions**, and Claude
+can run commands on your machine. wrkpanel only listens on `127.0.0.1` and checks every request so
+that other websites in your browser can't get in. Don't expose it: no tunnels (ngrok, Cloudflare
+Tunnel), no SSH port forwards for others, no reverse proxy on `0.0.0.0`. Remote access would need a
+login, which wrkpanel doesn't have.
+
+The details:
 
 - Binds `127.0.0.1` only.
 - Every request must carry `Host: localhost:7777` (or `127.0.0.1:7777`), which blocks DNS rebinding.
@@ -154,6 +167,46 @@ fallbacks stop working and a badge can stay on "working" after an Esc until your
 
 Anyone with a shell on your Mac as your user can still reach the port. That's the same trust level as tmux itself.
 
+Found a hole? Please report it privately; see [SECURITY.md](SECURITY.md).
+
+## Compatibility
+
+wrkpanel relies on parts of Claude Code that aren't a stable API: the hook events `PermissionRequest`,
+`Elicitation`, `StopFailure` and `SessionEnd`, the status line's `rate_limits` field, the transcript
+`.jsonl` format, and the `esc to interrupt` footer on screen. It was tested with Claude Code 2.1.332.
+
+If a Claude update changes them, the terminal keeps working and what degrades is:
+
+- **Badges** can stay on "working" after an Esc, or miss an approval, until your next prompt.
+- **Artifact links** stop appearing for new sessions.
+- **Usage** batteries fade out after 30 minutes without a report.
+
+When you file a bug, include `claude --version`.
+
+## Troubleshooting
+
+- **`posix_spawnp failed`** when opening a session: node-pty's `spawn-helper` lost its execute bit. Run
+  `npm install` again (its postinstall fixes it), or
+  `chmod +x node_modules/node-pty/prebuilds/*/spawn-helper`.
+- **`port 7777 is already in use`**: wrkpanel is probably already running. Open
+  http://localhost:7777, or start a second one with `WRKPANEL_PORT=7778 npm start`.
+- **`tmux … is too old`**: wrkpanel needs tmux 3.2 or newer (`brew upgrade tmux`).
+- **`claude (Claude Code CLI) was not found`**: make sure `command -v claude` prints a path in the shell
+  you start wrkpanel from.
+- **Badges say "no status"**: the session was started outside wrkpanel, or before badges existed. New
+  sessions report status.
+- **`node:sqlite` errors at start**: your Node is older than 22.13 (`node -v`).
+
+## Uninstall
+
+```sh
+tmux -L wrkpanel kill-server      # ends every wrkpanel session (and the Claude in it)
+rm -rf ~/.config/wrkpanel         # projects, todos, session records, artifact links
+rm -rf wrkpanel                   # the clone
+```
+
+wrkpanel never writes to `~/.claude`, so there's nothing to undo there.
+
 ## Layout
 
 ```
@@ -166,6 +219,8 @@ server/
   todos.ts     todos: parked sessions per project, ▶ starts one
   todoTypes.ts todo types: instructions + start mode, the default one
   todo-seeds.ts the todo types a new database starts with
+  order.ts     card order per project
+  usage.ts     plan usage from the status line, the user's own status line
   artifacts.ts artifact links read from transcripts
   attach.ts    node-pty <-> WebSocket bridge
   status.ts    status badges: hook events -> state, interrupt / approval detection
@@ -174,7 +229,8 @@ web/
   main.ts      router: "/" list, "/project?path=" project page, "/s/:id" terminal
   list.ts      sessions grouped by project, cards; the project page (running, todos, ended)
   dialogs.ts   Add project / New session / Rename / Todo dialogs
-  term.ts      xterm.js view, Back / Terminate bar, reconnect
+  term.ts      xterm.js view, ✕ / Terminate bar, reconnect
+  usage.ts     usage batteries
   api.ts       fetch helpers
 tmux.conf      config for the wrkpanel tmux socket only
 claude-hooks.json  Claude Code hooks passed to each session with --settings
@@ -182,4 +238,8 @@ scripts/
   fix-node-pty.mjs  postinstall: restores node-pty's spawn-helper execute bit
 ```
 
-See [CHECKLIST.md](CHECKLIST.md) for build status and what comes next.
+See [docs/design-notes.md](docs/design-notes.md) for why it works this way.
+
+## License
+
+[MIT](LICENSE)
