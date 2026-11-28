@@ -19,7 +19,7 @@ export const HOST = '127.0.0.1';
 /** tmux socket name. Override only for testing, so a test server never touches your real sessions. */
 export const SOCKET = process.env.WRKPANEL_SOCKET || 'wrkpanel';
 export const TMUX_CONF = join(ROOT, 'tmux.conf');
-/** Claude Code hooks passed to every session with `claude --settings`; they report status to /api/hooks. */
+/** Claude Code hooks passed to every session with `claude --settings`; they report status to /api/hooks. Its status line reports plan usage to /api/usage. */
 export const HOOKS_FILE = join(ROOT, 'claude-hooks.json');
 /** Where wrkpanel keeps its own data (projects, todos, session records, artifact links). Override for testing, like WRKPANEL_SOCKET. */
 export const DATA_DIR = process.env.WRKPANEL_DATA || join(homedir(), '.config', 'wrkpanel');
@@ -38,4 +38,6 @@ export const ID_RE = /^wp-[a-z0-9-]{1,40}$/;
 export const ENV_ID = 'WRKPANEL_ID';
 /** Base URL the hooks post to, set in each session's environment. */
 export const ENV_URL = 'WRKPANEL_URL';
+/** Your own status-line command, run by wrkpanel's status line after it reports plan usage (usage.ts). */
+export const ENV_STATUSLINE = 'WRKPANEL_STATUSLINE';
 export const SELF_URL = `http://${HOST}:${PORT}`;

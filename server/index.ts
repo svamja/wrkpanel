@@ -12,6 +12,7 @@ import { reorder } from './order.js';
 import { addProject, isProject, listProjects, removeProject } from './projects.js';
 import { listEnded, onHook, reconcile, rename, sessionTodo, startSession, syncLive, syncOne, terminate, type StartInput } from './sessions.js';
 import { checkInterrupts, forget, handleHook } from './status.js';
+import { getUsage, reportUsage } from './usage.js';
 import { addTodo, listTodos, removeTodo, startTodo, updateTodo } from './todos.js';
 import { HttpError, assertId, init, listSessions, recentFolders, type Session } from './tmux.js';
 
@@ -20,7 +21,7 @@ const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? 'warn' } });
 // ---------- safety without login ----------
 // Bound to 127.0.0.1 only. Host must be ours (blocks DNS rebinding). Origin, when sent, must be ours
 // (blocks other websites in your browser). WebSocket upgrades and mutating requests must send Origin,
-// except POST /api/hooks: Claude's hooks post with curl, which sends none. A browser always sends Origin
+// except POST /api/hooks and /api/usage: Claude's hooks and status line post with curl, which sends none. A browser always sends Origin
 // on a cross-site POST, so other websites still can't reach it. The worst a local process can do there
 // is set a wrong badge, and it could run tmux directly anyway.
 
@@ -46,7 +47,7 @@ app.addHook('onRequest', async (req: FastifyRequest, reply: FastifyReply) => {
   const origin = req.headers.origin;
   const isUpgrade = req.headers.upgrade?.toLowerCase() === 'websocket';
   const mutating = req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS';
-  const hook = req.method === 'POST' && req.routeOptions.url === '/api/hooks';
+  const hook = req.method === 'POST' && (req.routeOptions.url === '/api/hooks' || req.routeOptions.url === '/api/usage');
   if (origin !== undefined ? !originOk(origin) : isUpgrade || (mutating && !hook)) {
     return reply.code(403).send({ error: 'forbidden origin' });
   }
@@ -141,6 +142,14 @@ app.post<{ Querystring: { id?: string } }>('/api/hooks', { bodyLimit: 64 * 1024 
   if (event === 'Stop' || event === 'StopFailure') void syncAfterTurn(id);
   return reply.code(204).send();
 });
+
+// wrkpanel's status line (claude-hooks.json) posts its input here: plan usage for the meter on top.
+app.post('/api/usage', { bodyLimit: 1024 * 1024 }, async (req, reply) => {
+  reportUsage(req.body);
+  return reply.code(204).send();
+});
+
+app.get('/api/usage', async () => getUsage());
 
 app.patch<{ Params: { id: string }; Body: { name?: unknown } }>('/api/sessions/:id', async (req) => {
   const name = await rename(req.params.id, req.body?.name);

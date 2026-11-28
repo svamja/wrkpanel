@@ -72,6 +72,15 @@ its sessions or project list.
   place. Drag a card onto another to move it there (left half: before it, right half: after it); Esc or
   dropping outside the project puts it back. With a card focused, **Alt+←/→** (or ↑/↓) moves it one place.
   The order is kept in `wrkpanel.db`.
+- **Usage** (top of the page): your plan limits as four batteries that drain toward empty. **Week**: 7
+  bars of time (one a day) and 7 of quota left. **Session**: 5 bars of time (one an hour) and 5 of quota
+  left. The current bar fills partly; hover for exact numbers and the reset time. Quota bars are green on
+  pace, amber when usage runs ahead of elapsed time (it would run out before the reset), red at 90% used.
+  The numbers come from Claude Code's status-line input: `claude-hooks.json` sets a status line that
+  posts it to wrkpanel, then runs your own status line (from your settings, read when the session
+  starts), so it looks the same. They update while a session started by wrkpanel (after this was added)
+  talks to Claude; the last numbers are kept in `wrkpanel.db` and fade after 30 minutes without a report.
+  API-key sessions have no plan limits, so they report nothing.
 - **Rename** with ✎ on a card (shows on hover) or in the terminal bar. Only the shown name changes; the
   session id and its URL stay the same.
 - **Back** or closing the tab detaches only that view. Claude keeps working.

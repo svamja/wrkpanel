@@ -1,6 +1,7 @@
 import { api, duration, h, tildify, uptime, type Artifact, type EndedSession, type Project, type Session, type Status, type Todo } from './api';
 import { addProjectDialog, artifactList, artifactsDialog, newSessionDialog, renameDialog, todoDialog, todoInfoDialog } from './dialogs';
 import { navigate, projectPath, type Cleanup } from './main';
+import { usageMeter } from './usage';
 
 const REFRESH_MS = 2000;
 /** The project page lists this many ended sessions at most (latest first). */
@@ -463,11 +464,12 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
       'main',
       { class: 'list' },
       only
-        ? h('nav', { class: 'list-head crumbs' }, h('a', { class: 'button quiet back', href: '/', 'data-nav': true }, '← All projects'))
+        ? h('nav', { class: 'list-head crumbs' }, h('a', { class: 'button quiet back', href: '/', 'data-nav': true }, '← All projects'), usageMeter())
         : h(
             'header',
             { class: 'list-head' },
             h('h1', {}, 'wrkpanel'),
+            usageMeter(),
             h('button', { class: 'primary', onclick: () => addProject.open() }, 'Add project'),
           ),
       status,

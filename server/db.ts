@@ -84,6 +84,16 @@ const MIGRATIONS: ((db: DatabaseSync) => void)[] = [
     `);
     importJson(db);
   },
+  // 2: the latest plan usage a session reported (usage.ts). One row; data is JSON.
+  (db) => {
+    db.exec(`
+      CREATE TABLE usage (
+        id      INTEGER PRIMARY KEY CHECK (id = 1),
+        data    TEXT NOT NULL,
+        updated INTEGER NOT NULL
+      );
+    `);
+  },
 ];
 
 /**

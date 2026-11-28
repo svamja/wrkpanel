@@ -354,3 +354,47 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 /* drag and drop: the card being dragged stays in the grid as a faded placeholder */
 .card.dragging { opacity: 0.35; }
+
+/* ---------- usage meter (usage.ts): Week and Session rows, time and usage batteries ---------- */
+.usage {
+  /* own amber and red: --warn and --danger are too close to tell apart in a small cell */
+  --meter-amber: #e09a10;
+  --meter-red: #dc2626;
+  display: grid;
+  grid-template-columns: auto auto auto;
+  align-items: center;
+  column-gap: 14px;
+  row-gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+  margin: 0 16px;
+  font-variant-numeric: tabular-nums;
+}
+.usage-empty { display: block; }
+@media (prefers-color-scheme: dark) {
+  .usage { --meter-amber: #fbbf24; --meter-red: #f87171; }
+}
+.usage-stale { opacity: 0.55; }
+.usage-name { font-weight: 600; color: var(--text); }
+.usage-meter { display: inline-flex; align-items: center; gap: 6px; cursor: default; }
+.usage-val { min-width: 4.5em; }
+.usage-idle .batt { opacity: 0.45; }
+.batt { display: inline-flex; align-items: center; gap: 2px; }
+/* the battery's nub */
+.batt::after { content: ''; width: 2px; height: 6px; margin-left: 1px; border-radius: 0 1px 1px 0; background: var(--line); }
+.batt-cell {
+  width: 9px;
+  height: 12px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  overflow: hidden;
+  display: inline-block;
+}
+.batt-fill { display: block; height: 100%; background: var(--muted); }
+.batt-green .batt-fill { background: var(--ok); }
+.batt-amber .batt-fill { background: var(--meter-amber); }
+.batt-red .batt-fill { background: var(--meter-red); }
+@media (max-width: 640px) {
+  .list-head:has(.usage) { flex-wrap: wrap; row-gap: 10px; }
+  .list-head .usage { order: 3; margin: 0; }
+}

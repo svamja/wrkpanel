@@ -3,7 +3,8 @@ import { accessSync, constants, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { ENV_ID, ENV_URL, HOOKS_FILE, ID_RE, SELF_URL, SOCKET, TMUX_CONF } from './config.js';
+import { ENV_ID, ENV_STATUSLINE, ENV_URL, HOOKS_FILE, ID_RE, SELF_URL, SOCKET, TMUX_CONF } from './config.js';
+import { ownStatusLine } from './usage.js';
 
 const pexec = promisify(execFile);
 
@@ -279,7 +280,7 @@ export async function freeId(name: string): Promise<string> {
 export async function createSession(spec: CreateSpec): Promise<Session> {
   const { id, uid, name, cwd } = spec;
   assertId(id);
-  // --settings adds the status hooks to this session only; ~/.claude/settings.json is never touched.
+  // --settings adds the status hooks and status line to this session only; ~/.claude/settings.json is never touched.
   // A prompt goes after `--`, so one starting with "-" is never read as a flag.
   const cmd = [
     claudeBin, '--settings', HOOKS_FILE,
@@ -290,6 +291,8 @@ export async function createSession(spec: CreateSpec): Promise<Session> {
   await tmux([
     'new-session', '-d', '-s', id, '-c', cwd, '-x', '200', '-y', '50',
     '-e', `${ENV_ID}=${id}`, '-e', `${ENV_URL}=${SELF_URL}`,
+    // wrkpanel's status line (claude-hooks.json) reports plan usage, then runs your own one from here.
+    '-e', `${ENV_STATUSLINE}=${ownStatusLine(cwd)}`,
     '--', ...cmd,
   ]);
   // set-option takes a pane target: `=id:` = exact session match. `--` so a name starting with "-" is not a flag.

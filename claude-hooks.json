@@ -1,4 +1,8 @@
 {
+  "statusLine": {
+    "type": "command",
+    "command": "input=$(cat); case \"$input\" in *'\"rate_limits\"'*) printf '%s' \"$input\" | curl -s -m 2 -o /dev/null -H 'content-type: application/json' --data-binary @- \"$WRKPANEL_URL/api/usage?id=$WRKPANEL_ID\" >/dev/null 2>&1 & ;; esac; if [ -n \"$WRKPANEL_STATUSLINE\" ]; then printf '%s' \"$input\" | bash -c \"$WRKPANEL_STATUSLINE\"; fi"
+  },
   "hooks": {
     "SessionStart": [
       {
