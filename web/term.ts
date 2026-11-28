@@ -7,8 +7,11 @@ import { artifactsDialog, renameDialog, todoInfoDialog } from './dialogs';
 import { backPath, navigate, type Cleanup } from './main';
 
 const MAX_BACKOFF_MS = 5000;
-/** How often the Artifacts button re-reads the session's links (Claude may publish one any time). */
-const ARTIFACTS_MS = 5000;
+/**
+ * How often the Artifacts button re-reads the session's links (Claude may publish one any time; the
+ * Stop hook keeps them after each turn anyway). Paused while the tab is hidden.
+ */
+const ARTIFACTS_MS = 15_000;
 
 export function termView(root: HTMLElement, id: string): Cleanup {
   const back = backPath(); // the list or project page this session was opened from
@@ -151,16 +154,25 @@ export function termView(root: HTMLElement, id: string): Cleanup {
   ro.observe(host);
 
   let artifactsTimer = 0;
+  let polling = false; // the session loaded: polls may run
+  let polled = false; // a poll is in flight
   function pollArtifacts(): void {
-    if (disposed || ended) return;
+    clearTimeout(artifactsTimer);
+    if (disposed || ended || polled) return; // an in-flight poll schedules the next one itself
+    polled = true;
     api
       .sessionArtifacts(id)
       .then((r) => !disposed && showArtifacts(r.artifacts))
       .catch(() => {}) // a missing session shows as "ended" through the WebSocket
       .finally(() => {
-        if (!disposed && !ended) artifactsTimer = window.setTimeout(pollArtifacts, ARTIFACTS_MS);
+        polled = false;
+        if (!disposed && !ended && !document.hidden) artifactsTimer = window.setTimeout(pollArtifacts, ARTIFACTS_MS);
       });
   }
+  function onVisibility(): void {
+    if (polling && !document.hidden) pollArtifacts();
+  }
+  document.addEventListener('visibilitychange', onVisibility);
 
   function showEnded(): void {
     ended = true;
@@ -229,7 +241,8 @@ export function termView(root: HTMLElement, id: string): Cleanup {
       showArtifacts(s.artifacts);
       document.title = `${s.name} · wrkpanel`;
       connect();
-      artifactsTimer = window.setTimeout(pollArtifacts, ARTIFACTS_MS);
+      polling = true;
+      if (!document.hidden) artifactsTimer = window.setTimeout(pollArtifacts, ARTIFACTS_MS);
     })
     .catch(() => connect());
 
@@ -237,6 +250,7 @@ export function termView(root: HTMLElement, id: string): Cleanup {
     disposed = true;
     clearTimeout(retryTimer);
     clearTimeout(artifactsTimer);
+    document.removeEventListener('visibilitychange', onVisibility);
     ro.disconnect();
     ws?.close(1000, 'view closed'); // server kills this attach client; Claude keeps running
     term.dispose();

@@ -97,7 +97,7 @@ function row(label: string, w: Window | null, span: number, cells: number, now: 
   return [name, time, usage];
 }
 
-/** The usage meter. It polls on its own and stops once it leaves the page. */
+/** The usage meter. It polls on its own, pauses while the tab is hidden and stops once it leaves the page. */
 export function usageMeter(): HTMLElement {
   const el = h('div', { class: 'usage', 'aria-label': 'Plan usage' });
   let data: Usage | null = null;
@@ -125,6 +125,11 @@ export function usageMeter(): HTMLElement {
   async function tick(): Promise<void> {
     if (el.isConnected) seen = true;
     else if (seen) return; // left the page
+    if (document.hidden) {
+      // A hidden tab doesn't poll: pick up again when it's shown.
+      document.addEventListener('visibilitychange', () => void tick(), { once: true });
+      return;
+    }
     try {
       const res = await fetch('/api/usage');
       if (res.ok) data = (await res.json()) as Usage;

@@ -3,7 +3,8 @@ import { addProjectDialog, artifactList, artifactsDialog, newSessionDialog, rena
 import { navigate, projectPath, type Cleanup } from './main';
 import { usageMeter } from './usage';
 
-const REFRESH_MS = 2000;
+/** How often a visible list refreshes. A hidden tab doesn't poll; it refreshes when shown again. */
+const REFRESH_MS = 5000;
 /** The project page lists this many ended sessions at most (latest first). */
 const ENDED_MAX = 100;
 
@@ -547,7 +548,7 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
     if (again) {
       again = false;
       refresh();
-    } else {
+    } else if (!document.hidden) {
       timer = window.setTimeout(refresh, REFRESH_MS);
     }
   }
@@ -556,11 +557,16 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
     clearTimeout(timer);
     refresh();
   }
+  function onVisibility(): void {
+    if (!document.hidden) refreshNow();
+  }
+  document.addEventListener('visibilitychange', onVisibility);
   refresh();
 
   return () => {
     alive = false;
     clearTimeout(timer);
+    document.removeEventListener('visibilitychange', onVisibility);
     addProject.el.remove();
     newSession.el.remove();
     rename.el.remove();
