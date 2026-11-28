@@ -1,0 +1,18 @@
+# Changelog
+
+## 0.1.0 — 2026-11-28
+
+First public release.
+
+- Sessions grouped by project; start one in any project folder, rename it or terminate it
+- Each session opens as a full terminal in a browser tab (xterm.js); sessions keep running in tmux
+- Status badges: working, waiting for you, needs approval, has a question
+- Todos: park a session for later and start it with one click; todo types with prebuilt instructions
+- Project page with running and ended sessions (terminated, exited, gone)
+- Artifact links per session and per project, read from Claude's transcripts
+- Plan usage meter: week and session limits as batteries
+- Drag-and-drop card order
+- Session records and all data in one SQLite file, `~/.config/wrkpanel/wrkpanel.db`
+- Listens on 127.0.0.1 only, with Host and Origin checks
+
+Tested on macOS with Claude Code 2.1.332, tmux 3.8 and Node 22. Linux is experimental.
