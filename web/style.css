@@ -63,6 +63,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .list { max-width: 1100px; margin: 0 auto; padding: 24px 16px 48px; }
 .list-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
 .list-head h1 { font-size: 20px; margin: 0; letter-spacing: -0.01em; }
+.head-actions { display: flex; gap: 8px; }
 .status { min-height: 0; }
 .status.error { color: var(--danger); margin-bottom: 12px; font-size: 14px; }
 /* ---------- projects ---------- */
@@ -167,6 +168,16 @@ button:disabled { opacity: 0.5; cursor: default; }
 .card:has(> .todo-text) { display: flex; flex-direction: column; }
 .card:has(> .todo-text) .card-meta { margin-top: auto; padding-top: 10px; }
 .todo-tag { border: 1px dashed var(--line); border-radius: 999px; padding: 1px 8px; }
+/* A todo's type (on the todo card, and on the session it started) */
+.type-tag {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 1px 8px;
+  max-width: 180px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 /* ⓘ on a session started from a todo: always shown (it says something), unlike ✎ which waits for hover */
 .card-top .icon.info { opacity: 1; margin-right: 0; }
 .card-top .icon.info + .icon { margin-left: 0; }
@@ -283,7 +294,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .form h2 { margin: 0; font-size: 17px; }
 .form label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
 .form label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--text); }
-.form input:not([type='checkbox']), .form textarea {
+.form input:not([type='checkbox']), .form textarea, .form select {
   font: inherit;
   font-size: 14px;
   padding: 8px 10px;
@@ -293,13 +304,55 @@ button:disabled { opacity: 0.5; cursor: default; }
   color: var(--text);
 }
 .form textarea { resize: vertical; min-height: 120px; line-height: 1.45; }
-.form input:focus, .form textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.form input:focus, .form textarea:focus, .form select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .form-error { color: var(--danger); font-size: 13px; min-height: 1em; }
 .form-error:empty { display: none; }
 .form-actions { display: flex; justify-content: flex-end; gap: 8px; }
 /* A second submit button (e.g. Save & Start): after the main one in the form, shown on the left. */
 .form-actions .form-alt { order: -1; margin-right: auto; color: var(--accent); }
 .form-actions .form-alt:hover { border-color: var(--accent); }
+.form-actions .form-alt.danger { color: var(--danger); }
+.form-actions .form-alt.danger:hover { border-color: var(--danger); }
+.form-help { margin: -4px 0 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
+
+/* ---------- todo types ---------- */
+/* Under the todo dialog's Type list: what the chosen type adds (mode, start of its instructions). */
+.type-hint {
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.type-hint:empty { display: none; }
+.types-dialog { width: min(560px, calc(100vw - 32px)); }
+.type-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; max-height: 55vh; overflow: auto; }
+.type-list > li + li { border-top: 1px solid var(--line); }
+.type-list > .empty-note { padding: 10px 12px; font-size: 13px; }
+.type-row { display: flex; align-items: flex-start; gap: 4px; padding: 6px 8px 6px 4px; }
+.type-row .star { font-size: 16px; padding: 4px 6px; }
+.type-row.default .star { color: var(--accent); }
+.type-open {
+  all: unset;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 3px 6px;
+  border-radius: 6px;
+}
+button.type-open { cursor: pointer; }
+button.type-open:hover { background: var(--bg); }
+button.type-open:focus-visible { outline: 2px solid var(--accent); }
+.type-name { font-size: 14px; color: var(--text); }
+.type-meta { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.todo-info-type { font-size: 13px; color: var(--muted); }
+.todo-info-instructions summary { font-size: 13px; color: var(--muted); cursor: pointer; }
+.todo-info-instructions .todo-info { margin-top: 8px; font-size: 13px; max-height: 40vh; }
 
 /* ---------- session ---------- */
 .session { display: flex; flex-direction: column; height: 100%; background: var(--term-bg); }

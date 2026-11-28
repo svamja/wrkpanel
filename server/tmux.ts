@@ -31,6 +31,8 @@ export interface Session {
   todo: boolean;
   /** The start of the todo's note, shown on the card like a todo card's (the whole note: GET …/todo). Set by sessions.ts. */
   note: string;
+  /** The started todo's type name ('' for none). Set by sessions.ts. */
+  todoType: string;
   /** Place among its project's cards, from the session record (see order.ts). Set by sessions.ts. */
   pos: number;
 }
@@ -170,6 +172,7 @@ export async function listSessions(): Promise<Session[]> {
         status: parseStatus(state, detail, since, transcript),
         todo: false,
         note: '',
+        todoType: '',
         pos: 0,
       };
     })
@@ -244,9 +247,14 @@ export interface CreateSpec {
   /** From folderPath(). */
   cwd: string;
   continue: boolean;
-  /** First message for Claude (a started todo): "title" or "title\n\ntext". */
+  /** First message for Claude (a started todo): "title" or "title\n\ntext", plus its type's instructions. */
   prompt?: string;
+  /** `claude --permission-mode` (a todo type's start mode); empty or absent: as usual. */
+  mode?: string;
 }
+
+/** Permission modes a todo type may start Claude in (see todoTypes.ts). */
+const MODES = new Set(['plan', 'auto', 'acceptEdits']);
 
 /** Resolve "~/x", relative bits and trailing slashes; throw 400 unless it is an existing folder. */
 export function folderPath(input: unknown): string {
@@ -288,6 +296,7 @@ export async function createSession(spec: CreateSpec): Promise<Session> {
   const cmd = [
     claudeBin, '--settings', HOOKS_FILE,
     ...(spec.continue ? ['--continue'] : []),
+    ...(spec.mode && MODES.has(spec.mode) ? ['--permission-mode', spec.mode] : []),
     ...(spec.prompt ? ['--', spec.prompt] : []),
   ];
   // Multiple command args => tmux execs claude directly, no shell in between.
@@ -306,7 +315,7 @@ export async function createSession(spec: CreateSpec): Promise<Session> {
   const status: Status = { state: 'waiting', detail: '', since: Date.now(), transcript: '' };
   await setStatus(id, status);
 
-  return { id, uid, name, cwd, created: Date.now(), attached: 0, status, todo: Boolean(spec.prompt), note: '', pos: 0 }; // note, pos: sessions.ts
+  return { id, uid, name, cwd, created: Date.now(), attached: 0, status, todo: Boolean(spec.prompt), note: '', todoType: '', pos: 0 }; // note, todoType, pos: sessions.ts
 }
 
 /** Tag a live session with its record's uid (sessions started before records existed). */

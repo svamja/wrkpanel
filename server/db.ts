@@ -1,11 +1,13 @@
+import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import type { DatabaseSync } from 'node:sqlite';
 import { ARTIFACTS_FILE, DATA_DIR, DB_FILE, PROJECTS_FILE, TODOS_FILE } from './config.js';
+import { SEED_TYPES } from './todo-seeds.js';
 
 /**
  * wrkpanel's own data, in one SQLite file (~/.config/wrkpanel/wrkpanel.db): projects, todos, session
- * records and artifact links. node:sqlite is built into Node 22; it is synchronous, so a write never
+ * records, artifact links and todo types. node:sqlite is built into Node 22; it is synchronous, so a write never
  * interleaves with another one. Schema changes go in MIGRATIONS, tracked with PRAGMA user_version;
  * a new column on an existing table can go in COLUMNS instead.
  *
@@ -94,6 +96,22 @@ const MIGRATIONS: ((db: DatabaseSync) => void)[] = [
       );
     `);
   },
+  // 3: todo types (todoTypes.ts), seeded with the built-in ones. At most one is the default.
+  (db) => {
+    db.exec(`
+      CREATE TABLE todo_types (
+        id           TEXT PRIMARY KEY,         -- y-<12 hex>
+        name         TEXT NOT NULL,
+        instructions TEXT NOT NULL,
+        mode         TEXT NOT NULL,            -- claude --permission-mode; '' = as usual
+        is_default   INTEGER NOT NULL DEFAULT 0,
+        pos          REAL NOT NULL
+      );
+      CREATE UNIQUE INDEX todo_types_default ON todo_types(is_default) WHERE is_default = 1;
+    `);
+    const add = db.prepare('INSERT INTO todo_types (id, name, instructions, mode, is_default, pos) VALUES (?, ?, ?, ?, ?, ?)');
+    SEED_TYPES.forEach((t, i) => add.run(`y-${randomBytes(6).toString('hex')}`, t.name, t.instructions, t.mode, t.isDefault ? 1 : 0, i + 1));
+  },
 ];
 
 /**
@@ -101,11 +119,17 @@ const MIGRATIONS: ((db: DatabaseSync) => void)[] = [
  * user_version: work on another branch can take the same migration number, and a database migrated
  * by that branch must still get these. `fill` sets the column on the rows already there.
  */
-const COLUMNS: { table: string; column: string; def: string; fill: string }[] = [
+const COLUMNS: { table: string; column: string; def: string; fill?: string }[] = [
   // Card order: sessions and todos share one order within a project (the list page sorts the cards
   // by pos, see order.ts). Existing cards keep their creation order; a new card goes last.
   { table: 'sessions', column: 'pos', def: 'REAL NOT NULL DEFAULT 0', fill: 'UPDATE sessions SET pos = created' },
   { table: 'todos', column: 'pos', def: 'REAL NOT NULL DEFAULT 0', fill: 'UPDATE todos SET pos = created' },
+  // A todo's type (todo_types.id); NULL = none. Todos from before types have none.
+  { table: 'todos', column: 'type', def: 'TEXT' },
+  // The type a started todo had, as sent: its name, instructions and start mode. NULL = none.
+  { table: 'sessions', column: 'type_name', def: 'TEXT' },
+  { table: 'sessions', column: 'type_text', def: 'TEXT' },
+  { table: 'sessions', column: 'type_mode', def: 'TEXT' },
 ];
 
 function addColumns(db: DatabaseSync): void {
@@ -114,7 +138,7 @@ function addColumns(db: DatabaseSync): void {
     if (cols.some((r) => r.name === c.column)) continue;
     tx(db, () => {
       db.exec(`ALTER TABLE ${c.table} ADD COLUMN ${c.column} ${c.def}`);
-      db.exec(c.fill);
+      if (c.fill) db.exec(c.fill);
     });
   }
 }

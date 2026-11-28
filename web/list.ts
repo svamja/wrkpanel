@@ -1,5 +1,5 @@
 import { api, duration, h, tildify, uptime, type Artifact, type EndedSession, type Project, type Session, type Status, type Todo } from './api';
-import { addProjectDialog, artifactList, artifactsDialog, newSessionDialog, renameDialog, todoDialog, todoInfoDialog } from './dialogs';
+import { addProjectDialog, artifactList, artifactsDialog, newSessionDialog, renameDialog, todoDialog, todoInfoDialog, todoTypesDialog } from './dialogs';
 import { navigate, openSession, projectPath, sessionPath, type Cleanup } from './main';
 import { usageMeter } from './usage';
 
@@ -136,6 +136,7 @@ function card(s: Session, home: string, project: Project | null, act: Actions): 
       { class: 'card-meta' },
       statusBadge(s.status),
       h('span', {}, `up ${uptime(s.created)}`),
+      s.todoType ? h('span', { class: 'type-tag', title: `Todo type: ${s.todoType}` }, s.todoType) : null,
       s.attached > 0 ? h('span', { class: 'badge' }, 'open elsewhere') : null,
       s.artifacts.length
         ? h(
@@ -164,7 +165,13 @@ function todoCard(t: Todo, p: Project, act: Actions): HTMLElement {
       h('button', { class: 'icon', title: 'Delete todo', 'aria-label': `Delete todo ${t.title}`, onclick: () => act.removeTodo(t) }, '✕'),
     ),
     t.text ? h('div', { class: 'todo-text' }, t.text) : null,
-    h('div', { class: 'card-meta' }, h('span', { class: 'todo-tag' }, 'todo'), start),
+    h(
+      'div',
+      { class: 'card-meta' },
+      h('span', { class: 'todo-tag' }, 'todo'),
+      t.typeName ? h('span', { class: 'type-tag', title: `Todo type: ${t.typeName}` }, t.typeName) : null,
+      start,
+    ),
   );
 }
 
@@ -214,6 +221,7 @@ function endedRow(s: EndedSession, home: string, project: Project, act: Actions)
             s.artifacts.length === 1 ? '1 artifact' : `${s.artifacts.length} artifacts`,
           )
         : null,
+      s.typeName ? h('span', { class: 'type-tag', title: `Todo type: ${s.typeName}` }, s.typeName) : null,
       convs > 1 ? h('span', { title: 'Claude conversations it ran (a new one after each /clear)' }, `${convs} conversations`) : null,
       h('span', { class: `end end-${s.endReason}`, title: endTitle(s) }, END_LABEL[s.endReason]),
       h(
@@ -400,6 +408,7 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
   const rename = renameDialog(() => refreshNow());
   const todo = todoDialog(() => refreshNow());
   const todoInfo = todoInfoDialog();
+  const todoTypes = todoTypesDialog(() => refreshNow());
   const artifacts = artifactsDialog();
   const openArtifacts = new Set<string>(); // project paths
   const drag: Drag = { card: null };
@@ -422,7 +431,7 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
 
   const act: Actions = {
     artifacts: (s) => artifacts.open(`Artifacts in ${s.name}`, s.artifacts),
-    prompt: (s) => s.prompt && todoInfo.show(s.prompt),
+    prompt: (s) => todoInfo.show(s),
     artifactsOpen: (p) => openArtifacts.has(p.path),
     setArtifactsOpen: (p, open) => void (open ? openArtifacts.add(p.path) : openArtifacts.delete(p.path)),
     sortable: (grid) => makeSortable(grid, drag, (keys, focus) => void commitOrder(keys, focus)),
@@ -465,18 +474,28 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
     },
   };
 
+  function typesButton(): HTMLElement {
+    return h('button', { title: "Prebuilt instructions that go with a todo, and the type new todos get", onclick: () => todoTypes.open() }, 'Todo types');
+  }
+
   root.append(
     h(
       'main',
       { class: 'list' },
       only
-        ? h('nav', { class: 'list-head crumbs' }, h('a', { class: 'button quiet back', href: '/', 'data-nav': true }, '← All projects'), usageMeter())
+        ? h(
+            'nav',
+            { class: 'list-head crumbs' },
+            h('a', { class: 'button quiet back', href: '/', 'data-nav': true }, '← All projects'),
+            usageMeter(),
+            typesButton(),
+          )
         : h(
             'header',
             { class: 'list-head' },
             h('h1', {}, 'wrkpanel'),
             usageMeter(),
-            h('button', { class: 'primary', onclick: () => addProject.open() }, 'Add project'),
+            h('div', { class: 'head-actions' }, typesButton(), h('button', { class: 'primary', onclick: () => addProject.open() }, 'Add project')),
           ),
       status,
       groups,
@@ -486,6 +505,7 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
     rename.el,
     todo.el,
     todoInfo.el,
+    todoTypes.el,
     artifacts.el,
   );
 
@@ -512,8 +532,8 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
       // Re-render only when something visible changed (keeps hover/focus stable), but uptime ticks.
       const key = JSON.stringify([
         projects.map((p) => p.path),
-        todos.map((t) => [t.id, t.project, t.title, t.text, t.pos]),
-        sessions.map((s) => [s.id, s.uid, s.pos, s.name, s.cwd, s.todo, s.attached > 0, uptime(s.created), s.status?.state, s.status?.detail, s.status && uptime(s.status.since), s.artifacts.map((a) => [a.url, a.title])]),
+        todos.map((t) => [t.id, t.project, t.title, t.text, t.pos, t.typeName]),
+        sessions.map((s) => [s.id, s.uid, s.pos, s.name, s.cwd, s.todo, s.todoType, s.attached > 0, uptime(s.created), s.status?.state, s.status?.detail, s.status && uptime(s.status.since), s.artifacts.map((a) => [a.url, a.title])]),
         links.map((a) => [a.url, a.title, a.cwds, uptime(a.last)]),
         ended && [ended.total, ended.sessions.map((s) => [s.uid, s.name, s.endReason, uptime(s.ended), s.artifacts.map((a) => [a.url, a.title]), s.conversations.length])],
       ]);
@@ -575,6 +595,7 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
     rename.el.remove();
     todo.el.remove();
     todoInfo.el.remove();
+    todoTypes.el.remove();
     artifacts.el.remove();
   };
 }

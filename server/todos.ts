@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { db } from './db.js';
 import { startSession } from './sessions.js';
+import { defaultTypeId, resolveTypeId, typeOf, type TodoType } from './todoTypes.js';
 import { HttpError, type Session } from './tmux.js';
 
 /**
@@ -9,6 +10,9 @@ import { HttpError, type Session } from './tmux.js';
  * the todo leaves the list and its prompt is kept on the session record instead (ⓘ on its card). Kept
  * in wrkpanel's database (db.ts). Removing a project leaves its todos there; they show again if the
  * project is added back.
+ *
+ * A todo can have a type (todoTypes.ts): its instructions go after the title and note in the first
+ * prompt, and its start mode picks Claude's permission mode. The type is read when the todo starts.
  */
 export interface Todo {
   /** `t-` + 12 hex chars. */
@@ -21,6 +25,10 @@ export interface Todo {
   created: number;
   /** Place among the project's cards (sessions and todos), lowest first; see order.ts. */
   pos: number;
+  /** Its todo type's id, or null for none. */
+  type: string | null;
+  /** That type's name (null for none), for the card. */
+  typeName: string | null;
 }
 
 const TODO_ID_RE = /^t-[0-9a-f]{12}$/;
@@ -31,23 +39,38 @@ const TODO_ID_RE = /^t-[0-9a-f]{12}$/;
 const MAX_PROMPT_BYTES = 12_000;
 const MAX_TITLE = 120;
 
-const COLS = 'id, project, title, text, created, pos';
+const COLS = 'id, project, title, text, created, pos, type';
+const SELECT = `SELECT t.id, t.project, t.title, t.text, t.created, t.pos, y.id AS type, y.name AS typeName
+  FROM todos t LEFT JOIN todo_types y ON y.id = t.type`;
 
 function get(id: string): Todo | undefined {
-  return db().prepare(`SELECT ${COLS} FROM todos WHERE id = ?`).get(id) as Todo | undefined;
+  return db().prepare(`${SELECT} WHERE t.id = ?`).get(id) as Todo | undefined;
 }
 
 function insert(t: Todo): void {
-  db().prepare(`INSERT INTO todos (${COLS}) VALUES (?, ?, ?, ?, ?, ?)`).run(t.id, t.project, t.title, t.text, t.created, t.pos);
+  db().prepare(`INSERT INTO todos (${COLS}) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(t.id, t.project, t.title, t.text, t.created, t.pos, t.type);
 }
 
-/** What Claude receives as its first message. */
+/** The todo itself, as kept on the session record: "title" or "title\n\ntext". */
 function promptOf(t: Pick<Todo, 'title' | 'text'>): string {
   return t.text ? `${t.title}\n\n${t.text}` : t.title;
 }
 
+/** What Claude receives as its first message: the todo, then its type's instructions. */
+function messageOf(t: Pick<Todo, 'title' | 'text'>, type: TodoType | null): string {
+  const prompt = promptOf(t);
+  return type?.instructions ? `${prompt}\n\n---\nHow to work on this:\n\n${type.instructions}` : prompt;
+}
+
+function assertFits(t: Pick<Todo, 'title' | 'text'>, type: TodoType | null): void {
+  if (Buffer.byteLength(messageOf(t, type)) <= MAX_PROMPT_BYTES) return;
+  throw new HttpError(400, `todo is too long (max ${MAX_PROMPT_BYTES / 1000} KB${type?.instructions ? `, with the "${type.name}" instructions` : ''})`);
+}
+
+type TodoInput = { title?: unknown; text?: unknown; type?: unknown };
+
 /** Title and text from the browser: control characters stripped (newlines and tabs kept in the text). */
-function clean(input: { title?: unknown; text?: unknown }): { title: string; text: string } {
+function clean(input: TodoInput): { title: string; text: string } {
   if (typeof input.title !== 'string') throw new HttpError(400, 'title is required');
   const title = input.title.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
   if (!title) throw new HttpError(400, 'title is required');
@@ -57,9 +80,6 @@ function clean(input: { title?: unknown; text?: unknown }): { title: string; tex
     .replace(/\r\n?/g, '\n')
     .replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '')
     .trim();
-  if (Buffer.byteLength(promptOf({ title, text })) > MAX_PROMPT_BYTES) {
-    throw new HttpError(400, `todo is too long (max ${MAX_PROMPT_BYTES / 1000} KB)`);
-  }
   return { title, text };
 }
 
@@ -69,21 +89,32 @@ function assertTodoId(id: string): void {
 
 /** Todos in card order (pos); the page merges them with the sessions by pos. */
 export function listTodos(): Todo[] {
-  return db().prepare(`SELECT ${COLS} FROM todos ORDER BY pos, created, id`).all() as unknown as Todo[];
+  return db().prepare(`${SELECT} ORDER BY t.pos, t.created, t.id`).all() as unknown as Todo[];
 }
 
-/** `project` must be a project path from the list; the caller checks that. */
-export function addTodo(project: string, input: { title?: unknown; text?: unknown }): Todo {
+/**
+ * `project` must be a project path from the list; the caller checks that. `type`: a type id, or
+ * null / '' for none; left out, the todo gets the default type.
+ */
+export function addTodo(project: string, input: TodoInput): Todo {
   const now = Date.now();
-  const todo: Todo = { id: `t-${randomBytes(6).toString('hex')}`, project, ...clean(input), created: now, pos: now }; // last
-  insert(todo);
-  return todo;
+  const fields = clean(input);
+  const type = input.type === undefined ? defaultTypeId() : resolveTypeId(input.type);
+  assertFits(fields, typeOf(type));
+  const id = `t-${randomBytes(6).toString('hex')}`;
+  insert({ id, project, ...fields, created: now, pos: now, type, typeName: null }); // last
+  return get(id)!;
 }
 
-export function updateTodo(id: string, input: { title?: unknown; text?: unknown }): Todo {
+/** `type` left out keeps the todo's type. */
+export function updateTodo(id: string, input: TodoInput): Todo {
   assertTodoId(id);
+  const old = get(id);
+  if (!old) throw new HttpError(404, 'todo not found');
   const { title, text } = clean(input);
-  const { changes } = db().prepare('UPDATE todos SET title = ?, text = ? WHERE id = ?').run(title, text, id);
+  const type = input.type === undefined ? old.type : resolveTypeId(input.type);
+  assertFits({ title, text }, typeOf(type));
+  const { changes } = db().prepare('UPDATE todos SET title = ?, text = ?, type = ? WHERE id = ?').run(title, text, type, id);
   if (!changes) throw new HttpError(404, 'todo not found');
   return get(id)!;
 }
@@ -95,7 +126,9 @@ export function removeTodo(id: string): void {
 }
 
 /**
- * Start a todo: a new session in its project folder with the todo as the first prompt. The todo is
+ * Start a todo: a new session in its project folder with the todo (and its type's instructions) as
+ * the first prompt, in its type's start mode. The type is read now, so an edit to it since the todo
+ * was saved counts; one that makes the prompt too long stops the start with a 400. The todo is
  * deleted before the (slow) tmux calls, so a double click or a second tab can't start it twice, and
  * put back if the session fails to start. The session's card goes first in the project.
  */
@@ -103,9 +136,14 @@ export async function startTodo(id: string): Promise<Session> {
   assertTodoId(id);
   const todo = get(id);
   if (!todo) throw new HttpError(404, 'todo not found');
+  const type = typeOf(todo.type);
+  assertFits(todo, type);
   if (!db().prepare('DELETE FROM todos WHERE id = ?').run(id).changes) throw new HttpError(404, 'todo not found');
   try {
-    return await startSession({ name: todo.title, cwd: todo.project, prompt: promptOf(todo), todoId: todo.id, front: true });
+    return await startSession({
+      name: todo.title, cwd: todo.project, prompt: promptOf(todo), message: messageOf(todo, type), todoId: todo.id, front: true,
+      type: type && { name: type.name, instructions: type.instructions, mode: type.mode },
+    });
   } catch (err) {
     insert(todo);
     throw err;

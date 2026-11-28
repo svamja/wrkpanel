@@ -14,6 +14,7 @@ import { listEnded, onHook, reconcile, rename, sessionTodo, startSession, syncLi
 import { checkInterrupts, forget, handleHook } from './status.js';
 import { getUsage, reportUsage } from './usage.js';
 import { addTodo, listTodos, removeTodo, startTodo, updateTodo } from './todos.js';
+import { addType, listTypes, removeType, setDefaultType, updateType } from './todoTypes.js';
 import { HttpError, assertId, init, listSessions, recentFolders, type Session } from './tmux.js';
 
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? 'warn' } });
@@ -178,7 +179,7 @@ app.delete<{ Querystring: { path?: string } }>('/api/projects', async (req, repl
   return reply.code(204).send();
 });
 
-type TodoBody = { project?: unknown; title?: unknown; text?: unknown };
+type TodoBody = { project?: unknown; title?: unknown; text?: unknown; type?: unknown };
 
 app.post<{ Body: TodoBody }>('/api/todos', async (req, reply) => {
   const project = req.body?.project;
@@ -200,6 +201,28 @@ app.post<{ Params: { id: string } }>('/api/todos/:id/start', async (req, reply) 
   const session = await startTodo(req.params.id);
   forget(session.id);
   return reply.code(201).send(session);
+});
+
+// Todo types: prebuilt instructions (and a start mode) that go with a todo. The todo dialog's Type
+// list and the Todo types dialog read them here; the 2 s list refresh carries only each todo's type name.
+type TypeBody = { name?: unknown; instructions?: unknown; mode?: unknown; isDefault?: unknown };
+
+app.get('/api/todo-types', async () => ({ types: listTypes() }));
+
+app.post<{ Body: TypeBody }>('/api/todo-types', async (req, reply) => reply.code(201).send(addType(req.body ?? {})));
+
+// The type new todos get: { id } (null or '' for none).
+app.put<{ Body: { id?: unknown } }>('/api/todo-types/default', async (req, reply) => {
+  setDefaultType(req.body?.id ?? null);
+  return reply.code(204).send();
+});
+
+app.patch<{ Params: { id: string }; Body: TypeBody }>('/api/todo-types/:id', async (req) => updateType(req.params.id, req.body ?? {}));
+
+// Its todos move to None.
+app.delete<{ Params: { id: string } }>('/api/todo-types/:id', async (req, reply) => {
+  removeType(req.params.id);
+  return reply.code(204).send();
 });
 
 // Drag and drop on the list page: one project's cards (session uids and todo ids) in their new order.

@@ -12,6 +12,8 @@ export interface Session {
   todo: boolean;
   /** The start of the todo's note ('' if none), shown on the card as on the todo card. */
   note: string;
+  /** The todo's type when it started ('' for none). */
+  todoType: string;
   /** claude.ai artifacts this session published, updated, read or opened; latest first. */
   artifacts: Artifact[];
   /** Place among its project's cards (sessions and todos together), lowest first. */
@@ -47,6 +49,32 @@ export interface Todo {
   created: number;
   /** Place among its project's cards, like Session.pos. */
   pos: number;
+  /** Its todo type's id, or null for none. */
+  type: string | null;
+  typeName: string | null;
+}
+
+/** `claude --permission-mode` a todo type starts Claude in; '' = as usual. */
+export type StartMode = '' | 'plan' | 'auto' | 'acceptEdits';
+
+export const MODE_LABEL: Record<StartMode, string> = { '': 'Normal', plan: 'Plan mode', auto: 'Auto mode', acceptEdits: 'Accept edits' };
+
+/** Prebuilt instructions that go with a todo, added after its title and note when it starts. */
+export interface TodoType {
+  id: string;
+  name: string;
+  instructions: string;
+  mode: StartMode;
+  /** New todos get this type. At most one is; none means new todos start with no type. */
+  isDefault: boolean;
+  pos: number;
+}
+
+/** The todo a session was started from, with its type as it was then (null: none). */
+export interface StartedTodo {
+  title: string;
+  text: string;
+  type: { name: string; instructions: string; mode: string } | null;
 }
 
 /** A session whose tmux session is gone; its record is kept (the project page's "Ended" list). */
@@ -57,8 +85,12 @@ export interface EndedSession {
   name: string;
   cwd: string;
   origin: 'manual' | 'todo';
-  /** The first message, for a session started from a todo. */
+  /** The todo ("title\n\nnote"), for a session started from one. */
   prompt: string | null;
+  /** The todo's type when it started (all null: none). */
+  typeName: string | null;
+  typeText: string | null;
+  typeMode: string | null;
   /** Unix ms */
   created: number;
   ended: number;
@@ -111,12 +143,19 @@ export const api = {
     call<{ id: string; name: string }>('PATCH', `/api/sessions/${encodeURIComponent(id)}`, { name }),
   addProject: (path: string) => call<Project>('POST', '/api/projects', { path }),
   removeProject: (path: string) => call<void>('DELETE', `/api/projects?path=${encodeURIComponent(path)}`),
-  addTodo: (project: string, title: string, text: string) => call<Todo>('POST', '/api/todos', { project, title, text }),
-  updateTodo: (id: string, title: string, text: string) =>
-    call<Todo>('PATCH', `/api/todos/${encodeURIComponent(id)}`, { title, text }),
+  /** `type`: a todo type's id, '' for none; undefined: the default type (add) or the todo's own (update). */
+  addTodo: (project: string, title: string, text: string, type?: string) => call<Todo>('POST', '/api/todos', { project, title, text, type }),
+  updateTodo: (id: string, title: string, text: string, type?: string) =>
+    call<Todo>('PATCH', `/api/todos/${encodeURIComponent(id)}`, { title, text, type }),
   removeTodo: (id: string) => call<void>('DELETE', `/api/todos/${encodeURIComponent(id)}`),
   startTodo: (id: string) => call<Session>('POST', `/api/todos/${encodeURIComponent(id)}/start`),
-  sessionTodo: (id: string) => call<{ title: string; text: string }>('GET', `/api/sessions/${encodeURIComponent(id)}/todo`),
+  sessionTodo: (id: string) => call<StartedTodo>('GET', `/api/sessions/${encodeURIComponent(id)}/todo`),
+  todoTypes: () => call<{ types: TodoType[] }>('GET', '/api/todo-types'),
+  addTodoType: (t: Omit<TodoType, 'id' | 'pos'>) => call<TodoType>('POST', '/api/todo-types', t),
+  updateTodoType: (id: string, t: Omit<TodoType, 'id' | 'pos'>) => call<TodoType>('PATCH', `/api/todo-types/${encodeURIComponent(id)}`, t),
+  removeTodoType: (id: string) => call<void>('DELETE', `/api/todo-types/${encodeURIComponent(id)}`),
+  /** '' : new todos start with no type. */
+  setDefaultTodoType: (id: string) => call<void>('PUT', '/api/todo-types/default', { id }),
   /** Drag and drop: one project's cards (session uids, todo ids) in their new order. */
   reorder: (keys: string[]) => call<void>('PUT', '/api/order', { keys }),
   kill: (id: string) => call<void>('DELETE', `/api/sessions/${encodeURIComponent(id)}`),

@@ -4,6 +4,7 @@ import { rekey, syncAll, syncSessions, type SyncTarget } from './artifacts.js';
 import { db } from './db.js';
 import { frontPos } from './order.js';
 import { transcriptOf } from './status.js';
+import type { StartMode } from './todoTypes.js';
 import * as tmux from './tmux.js';
 import { HttpError, type Session } from './tmux.js';
 
@@ -51,6 +52,10 @@ export interface SessionRecord {
   endDetail: string | null;
   /** Place among its project's cards on the list page, lowest first (see order.ts). */
   pos: number;
+  /** A started todo's type, as sent: name, instructions, start mode ('' = as usual). Null: no type. */
+  typeName: string | null;
+  typeText: string | null;
+  typeMode: string | null;
 }
 
 export interface Conversation {
@@ -62,7 +67,8 @@ export interface Conversation {
 }
 
 const SELECT = `SELECT uid, tmux_id AS tmuxId, name, cwd, origin, origin_ref AS originRef, prompt, state, created,
-  ended, end_reason AS endReason, end_detail AS endDetail, pos FROM sessions`;
+  ended, end_reason AS endReason, end_detail AS endDetail, pos, type_name AS typeName, type_text AS typeText,
+  type_mode AS typeMode FROM sessions`;
 
 /** How long after a SessionEnd hook to look whether the tmux session went away. */
 const EXIT_CHECK_MS = 2000;
@@ -91,10 +97,14 @@ function newUid(): string {
 function insert(r: SessionRecord): void {
   db()
     .prepare(
-      `INSERT INTO sessions (uid, tmux_id, name, cwd, origin, origin_ref, prompt, state, created, ended, end_reason, end_detail, pos)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO sessions (uid, tmux_id, name, cwd, origin, origin_ref, prompt, state, created, ended, end_reason, end_detail, pos,
+         type_name, type_text, type_mode)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .run(r.uid, r.tmuxId, r.name, r.cwd, r.origin, r.originRef, r.prompt, r.state, r.created, r.ended, r.endReason, r.endDetail, r.pos);
+    .run(
+      r.uid, r.tmuxId, r.name, r.cwd, r.origin, r.originRef, r.prompt, r.state, r.created, r.ended, r.endReason, r.endDetail, r.pos,
+      r.typeName, r.typeText, r.typeMode,
+    );
 }
 
 // ---------- conversations ----------
@@ -176,8 +186,12 @@ export interface StartInput {
   name: unknown;
   cwd: unknown;
   continue?: unknown;
-  /** First message for Claude. Never from the browser: todos.ts builds and checks it. */
+  /** The todo ("title\n\nnote"), kept on the record. Never from the browser: todos.ts builds and checks it. */
   prompt?: string;
+  /** What Claude receives as its first message, when it is more than `prompt` (a type's instructions). */
+  message?: string;
+  /** The todo's type, kept on the record; its mode starts Claude in that permission mode. */
+  type?: { name: string; instructions: string; mode: StartMode } | null;
   /** The todo being started. */
   todoId?: string;
   /** Put the card first among its project's cards (a started todo). Default: last. */
@@ -198,11 +212,14 @@ export async function startSession(input: StartInput): Promise<Session> {
       uid, tmuxId: id, name, cwd,
       origin: input.prompt ? 'todo' : 'manual', originRef: input.todoId ?? null, prompt: input.prompt ?? null,
       state: 'running', created: Date.now(), ended: null, endReason: null, endDetail: null, pos,
+      typeName: input.type?.name ?? null, typeText: input.type?.instructions ?? null, typeMode: input.type?.mode ?? null,
     };
     insert(rec);
     try {
-      const session = await tmux.createSession({ id, uid, name, cwd, continue: input.continue === true, prompt: input.prompt });
-      return { ...session, note: notePreview(rec), pos };
+      const session = await tmux.createSession({
+        id, uid, name, cwd, continue: input.continue === true, prompt: input.message ?? input.prompt, mode: input.type?.mode,
+      });
+      return { ...session, note: notePreview(rec), todoType: rec.typeName ?? '', pos };
     } catch (err) {
       if (await tmux.sessionExists(id)) await tmux.killSession(id).catch(() => {}); // half set up
       db().prepare('DELETE FROM sessions WHERE uid = ?').run(uid);
@@ -252,13 +269,21 @@ function notePreview(rec: SessionRecord): string {
   return text.length > NOTE_PREVIEW ? text.slice(0, NOTE_PREVIEW) + '…' : text;
 }
 
+export interface StartedTodo {
+  title: string;
+  text: string;
+  /** The todo's type when it started, or null. */
+  type: { name: string; instructions: string; mode: string } | null;
+}
+
 /** The todo a live session was started from, or null. */
-export async function sessionTodo(id: string): Promise<{ title: string; text: string } | null> {
+export async function sessionTodo(id: string): Promise<StartedTodo | null> {
   tmux.assertId(id);
   const rec = runningByTmux(id);
   if (!rec || !(await tmux.sessionExists(id))) throw new HttpError(404, 'session not found');
   if (rec.origin !== 'todo' || !rec.prompt) return null;
-  return splitPrompt(rec.prompt);
+  const type = rec.typeName === null ? null : { name: rec.typeName, instructions: rec.typeText ?? '', mode: rec.typeMode ?? '' };
+  return { ...splitPrompt(rec.prompt), type };
 }
 
 // ---------- hooks ----------
@@ -315,6 +340,7 @@ async function adopt(s: Session): Promise<SessionRecord> {
     uid, tmuxId: s.id, name: s.name, cwd: s.cwd,
     origin: prompt ? 'todo' : 'manual', originRef: null, prompt,
     state: 'running', created: s.created, ended: null, endReason: null, endDetail: null, pos: s.created,
+    typeName: null, typeText: null, typeMode: null,
   };
   insert(rec);
   if (!s.uid) await tmux.setUid(s.id, uid).catch(() => {}); // gone already: the next reconcile ends it
@@ -338,6 +364,7 @@ async function reconcileLocked(live: Session[]): Promise<Session[]> {
     s.uid = rec.uid;
     s.todo = rec.origin === 'todo';
     s.note = notePreview(rec);
+    s.todoType = rec.typeName ?? '';
     s.pos = rec.pos;
     const t = s.status?.transcript;
     if (t) addConversation(rec.uid, claudeIdOf(t), t, null); // also covers sessions adopted mid-conversation
@@ -352,7 +379,7 @@ async function reconcileLocked(live: Session[]): Promise<Session[]> {
 
 /**
  * Bring the records in line with what tmux has: adopt live sessions without one, end running ones
- * whose session is gone. Fills `uid`, `todo`, `note` and `pos` on the sessions and returns them.
+ * whose session is gone. Fills `uid`, `todo`, `note`, `todoType` and `pos` on the sessions and returns them.
  */
 export function reconcile(live: Session[]): Promise<Session[]> {
   const run = queue.then(() => reconcileLocked(live));

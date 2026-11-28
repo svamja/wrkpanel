@@ -1,4 +1,7 @@
-import { api, artifactName, h, tildify, uptime, type Artifact, type Project, type Todo } from './api';
+import {
+  api, artifactName, h, MODE_LABEL, tildify, uptime,
+  type Artifact, type EndedSession, type Project, type StartedTodo, type StartMode, type Todo, type TodoType,
+} from './api';
 
 export interface FormDialog {
   el: HTMLDialogElement;
@@ -137,10 +140,13 @@ export function renameDialog(onRenamed: (id: string, name: string) => void): {
   };
 }
 
+const modeLabel = (mode: string) => MODE_LABEL[mode as StartMode] ?? mode;
+
 /**
- * Add or edit a todo: a title and a note parked under a project. ▶ on its card later starts a session
- * with both as the first prompt; "Save & Start" here saves and starts it in one go (the list stays,
- * the new session shows up in the todo's place). ⌘/Ctrl+Enter in the note saves.
+ * Add or edit a todo: a title, a note and a type, parked under a project. ▶ on its card later starts
+ * a session with them as the first prompt; "Save & Start" here saves and starts it in one go (the list
+ * stays, the new session shows up in the todo's place). ⌘/Ctrl+Enter in the note saves. The Type list
+ * is fetched on open; a new todo starts on the default type.
  */
 export function todoDialog(onSaved: () => void): {
   el: HTMLDialogElement;
@@ -148,16 +154,20 @@ export function todoDialog(onSaved: () => void): {
 } {
   const title = h('input', { name: 'title', required: true, maxlength: '120', placeholder: 'e.g. Add CSV export to reports', autocomplete: 'off' });
   const text = h('textarea', { name: 'text', rows: '8', placeholder: 'Details for Claude: what to do, where to look, how to check it' });
+  const type = h('select', { name: 'type' });
+  const hint = h('div', { class: 'type-hint' });
   let project: Project | null = null;
   let editing: Todo | null = null;
+  let types: TodoType[] | null = null; // null until fetched: the server picks (default, or the todo's own)
   const d = formDialog({
     submit: 'Save',
     alt: '▶ Save & Start',
-    fields: [h('label', {}, 'Title', title), h('label', {}, 'Note', text)],
+    fields: [h('label', {}, 'Title', title), h('label', {}, 'Type', type, hint), h('label', {}, 'Note', text)],
     async onSubmit(close, start) {
+      const t = types ? type.value : undefined;
       let saved: Todo | null = null;
-      if (editing) saved = await api.updateTodo(editing.id, title.value, text.value);
-      else if (project) saved = await api.addTodo(project.path, title.value, text.value);
+      if (editing) saved = await api.updateTodo(editing.id, title.value, text.value, t);
+      else if (project) saved = await api.addTodo(project.path, title.value, text.value, t);
       if (!saved) return;
       editing = saved; // a failed start below leaves it saved: pressing again updates, not adds
       if (start) {
@@ -178,38 +188,263 @@ export function todoDialog(onSaved: () => void): {
       text.form?.requestSubmit();
     }
   });
+  /** What the chosen type adds: its start mode and the start of its instructions. */
+  function showHint(): void {
+    const t = types?.find((x) => x.id === type.value);
+    hint.textContent = t ? `${modeLabel(t.mode)}${t.instructions ? ` · adds: ${t.instructions}` : ' · no instructions'}` : 'No instructions · Normal';
+    hint.title = t?.instructions ?? '';
+  }
+  type.addEventListener('change', showHint);
+  /** Fill the Type list; `selected` is a type id, '' for none, or undefined for the default. */
+  function fillTypes(list: TodoType[], selected: string | undefined): void {
+    types = list;
+    const pick = selected ?? list.find((t) => t.isDefault)?.id ?? '';
+    type.replaceChildren(
+      ...list.map((t) => h('option', { value: t.id, selected: t.id === pick }, t.isDefault ? `${t.name} ★` : t.name)),
+      h('option', { value: '', selected: pick === '' }, 'None'),
+    );
+    type.disabled = false;
+    showHint();
+  }
+  let seq = 0;
   return {
     el: d.el,
     open(p: Project, todo?: Todo) {
       project = p;
       editing = todo ?? null;
+      types = null;
+      type.replaceChildren(h('option', {}, todo ? (todo.typeName ?? 'None') : 'Loading…'));
+      type.disabled = true;
+      hint.textContent = '';
       d.open(todo ? 'Edit todo' : `New todo in ${p.name}`);
       if (todo) {
         // after open(): form.reset() would clear them
         title.value = todo.title;
         text.value = todo.text;
       }
+      const n = ++seq;
+      api
+        .todoTypes()
+        .then((r) => n === seq && fillTypes(r.types, todo ? (todo.type ?? '') : undefined))
+        .catch(() => {
+          if (n === seq) hint.textContent = 'Could not load the types; saving keeps the todo\'s type (a new one gets the default).';
+        });
     },
   };
 }
 
 /**
- * Read-only: the todo a session was started from (ⓘ on its card and in the terminal bar, and on an
- * ended session's row). `open` fetches it for a live session; `show` takes an ended session's prompt.
+ * Manage todo types: the list (★ picks the type new todos get, or None), and an editor for one type:
+ * name, start mode, instructions. Changes save right away; `onChanged` refreshes the cards.
  */
-export function todoInfoDialog(): { el: HTMLDialogElement; open: (sessionId: string) => void; show: (prompt: string) => void } {
+export function todoTypesDialog(onChanged: () => void): { el: HTMLDialogElement; open: () => void } {
+  const error = h('div', { class: 'form-error' });
+  const list = h('ul', { class: 'type-list' });
+  const close = h('button', { type: 'button', class: 'primary', onclick: () => el.close() }, 'Close');
+  const listView = h(
+    'div',
+    { class: 'form' },
+    h('h2', {}, 'Todo types'),
+    h(
+      'p',
+      { class: 'form-help' },
+      "A type's instructions go after a todo's title and note when it starts, and its mode picks how Claude starts. ★ marks the type new todos get.",
+    ),
+    list,
+    error,
+    h(
+      'div',
+      { class: 'form-actions' },
+      h('button', { type: 'button', class: 'form-alt', onclick: () => edit(null) }, '+ New type'),
+      close,
+    ),
+  );
+
+  const name = h('input', { name: 'name', required: true, maxlength: '40', autocomplete: 'off', placeholder: 'e.g. Bug fix' });
+  const mode = h(
+    'select',
+    { name: 'mode' },
+    ...(Object.keys(MODE_LABEL) as StartMode[]).map((m) => h('option', { value: m }, m ? `${MODE_LABEL[m]} (--permission-mode ${m})` : 'Normal')),
+  );
+  const instructions = h('textarea', { name: 'instructions', rows: '10', placeholder: 'How Claude should work on todos of this type' });
+  const isDefault = h('input', { type: 'checkbox', name: 'isDefault' });
+  const editTitle = h('h2', {});
+  const editError = h('div', { class: 'form-error' });
+  const save = h('button', { type: 'submit', class: 'primary' }, 'Save');
+  const del = h('button', { type: 'button', class: 'form-alt danger' }, 'Delete');
+  const editView = h(
+    'form',
+    { method: 'dialog', class: 'form', hidden: true },
+    editTitle,
+    h('label', {}, 'Name', name),
+    h('label', {}, 'Start mode', mode),
+    h('label', {}, 'Instructions', instructions),
+    h('label', { class: 'check' }, isDefault, 'Default for new todos'),
+    editError,
+    h('div', { class: 'form-actions' }, h('button', { type: 'button', onclick: () => show() }, 'Back'), save, del),
+  );
+  const el = h('dialog', { class: 'dialog types-dialog' }, listView, editView);
+
+  let types: TodoType[] = [];
+  let editing: TodoType | null = null;
+
+  async function load(): Promise<void> {
+    try {
+      types = (await api.todoTypes()).types;
+      render();
+    } catch (err) {
+      error.textContent = `Could not load the types: ${(err as Error).message}`;
+    }
+  }
+
+  async function setDefault(id: string): Promise<void> {
+    error.textContent = '';
+    try {
+      await api.setDefaultTodoType(id);
+      onChanged();
+    } catch (err) {
+      error.textContent = (err as Error).message;
+    }
+    await load();
+  }
+
+  function row(t: TodoType | null): HTMLElement {
+    const on = t ? t.isDefault : !types.some((x) => x.isDefault);
+    const label = t ? t.name : 'None';
+    return h(
+      'li',
+      { class: on ? 'type-row default' : 'type-row' },
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'icon star',
+          'aria-pressed': on ? 'true' : 'false',
+          title: on ? 'New todos get this type' : 'Make this the type new todos get',
+          'aria-label': `Default: ${label}`,
+          onclick: () => !on && void setDefault(t?.id ?? ''),
+        },
+        on ? '★' : '☆',
+      ),
+      t
+        ? h(
+            'button',
+            { type: 'button', class: 'type-open', onclick: () => edit(t), title: 'Edit' },
+            h('span', { class: 'type-name' }, t.name),
+            h('span', { class: 'type-meta' }, `${modeLabel(t.mode)}${t.instructions ? ` · ${t.instructions}` : ' · no instructions'}`),
+          )
+        : h('div', { class: 'type-open' }, h('span', { class: 'type-name' }, 'None'), h('span', { class: 'type-meta' }, 'No instructions · Normal')),
+    );
+  }
+
+  function render(): void {
+    list.replaceChildren(...types.map((t) => row(t)), row(null));
+  }
+
+  function show(): void {
+    editView.hidden = true;
+    listView.hidden = false;
+    void load();
+    close.focus();
+  }
+
+  function edit(t: TodoType | null): void {
+    editing = t;
+    editView.reset();
+    editError.textContent = '';
+    editTitle.textContent = t ? 'Edit todo type' : 'New todo type';
+    del.hidden = !t;
+    if (t) {
+      name.value = t.name;
+      mode.value = t.mode;
+      instructions.value = t.instructions;
+      isDefault.checked = t.isDefault;
+    }
+    listView.hidden = true;
+    editView.hidden = false;
+    name.focus();
+  }
+
+  editView.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    editError.textContent = '';
+    save.disabled = true;
+    try {
+      const body = { name: name.value, instructions: instructions.value, mode: mode.value as StartMode, isDefault: isDefault.checked };
+      if (editing) await api.updateTodoType(editing.id, body);
+      else await api.addTodoType(body);
+      onChanged();
+      show();
+    } catch (err) {
+      editError.textContent = (err as Error).message;
+    } finally {
+      save.disabled = false;
+    }
+  });
+  del.addEventListener('click', async () => {
+    if (!editing || !confirm(`Delete the todo type "${editing.name}"?\n\nTodos of this type move to None. Sessions already started keep what they were sent.`)) return;
+    editError.textContent = '';
+    try {
+      await api.removeTodoType(editing.id);
+      onChanged();
+      show();
+    } catch (err) {
+      editError.textContent = (err as Error).message;
+    }
+  });
+  instructions.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      editView.requestSubmit();
+    }
+  });
+
+  return {
+    el,
+    open() {
+      error.textContent = '';
+      list.replaceChildren(h('li', { class: 'empty-note' }, 'Loading…'));
+      el.showModal();
+      show();
+    },
+  };
+}
+
+/**
+ * Read-only: the todo a session was started from, with its type as it was then (ⓘ on its card and in
+ * the terminal bar, and on an ended session's row). `open` fetches it for a live session; `show` takes
+ * an ended session's record.
+ */
+export function todoInfoDialog(): { el: HTMLDialogElement; open: (sessionId: string) => void; show: (s: EndedSession) => void } {
   const title = h('h2', {});
   const body = h('div', { class: 'todo-info' });
+  const typeLine = h('div', { class: 'todo-info-type' });
+  const typeText = h('div', { class: 'todo-info' });
+  const typeBox = h('details', { class: 'todo-info-instructions' }, h('summary', {}, 'Instructions sent with it'), typeText);
   const close = h('button', { type: 'button', class: 'primary', onclick: () => el.close() }, 'Close');
   const el = h(
     'dialog',
     { class: 'dialog' },
-    h('div', { class: 'form' }, h('div', { class: 'todo-info-label' }, 'Started from todo'), title, body, h('div', { class: 'form-actions' }, close)),
+    h(
+      'div',
+      { class: 'form' },
+      h('div', { class: 'todo-info-label' }, 'Started from todo'),
+      title,
+      body,
+      typeLine,
+      typeBox,
+      h('div', { class: 'form-actions' }, close),
+    ),
   );
-  function fill(t: { title: string; text: string }): void {
+  function fill(t: StartedTodo): void {
     title.textContent = t.title;
     body.textContent = t.text || 'No note.';
     body.className = t.text ? 'todo-info' : 'todo-info empty-note';
+    typeLine.hidden = false;
+    typeLine.textContent = t.type ? `Type: ${t.type.name} · ${modeLabel(t.type.mode)}` : 'Type: None';
+    typeBox.hidden = !t.type?.instructions;
+    typeBox.open = false;
+    typeText.textContent = t.type?.instructions ?? '';
   }
   // Fetched on open: the note can be long, so it stays out of the 2 s list refresh.
   let seq = 0;
@@ -220,6 +455,8 @@ export function todoInfoDialog(): { el: HTMLDialogElement; open: (sessionId: str
       title.textContent = 'Loading…';
       body.textContent = '';
       body.className = 'todo-info';
+      typeLine.hidden = true;
+      typeBox.hidden = true;
       el.showModal();
       close.focus();
       api
@@ -234,11 +471,14 @@ export function todoInfoDialog(): { el: HTMLDialogElement; open: (sessionId: str
           body.className = 'todo-info form-error';
         });
     },
-    show(prompt: string) {
+    show(s: EndedSession) {
+      if (!s.prompt) return;
       ++seq; // a fetch still running for an earlier open() must not overwrite this
-      // The server builds the prompt as "<title>\n\n<note>"; a title has no newline.
-      const cut = prompt.indexOf('\n\n');
-      fill(cut < 0 ? { title: prompt, text: '' } : { title: prompt.slice(0, cut), text: prompt.slice(cut + 2) });
+      // The server keeps the todo as "<title>\n\n<note>"; a title has no newline.
+      const cut = s.prompt.indexOf('\n\n');
+      const todo = cut < 0 ? { title: s.prompt, text: '' } : { title: s.prompt.slice(0, cut), text: s.prompt.slice(cut + 2) };
+      const type = s.typeName === null ? null : { name: s.typeName, instructions: s.typeText ?? '', mode: s.typeMode ?? '' };
+      fill({ ...todo, type });
       el.showModal();
       close.focus();
     },

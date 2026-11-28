@@ -58,6 +58,16 @@ its sessions or project list.
   card (and in the terminal bar) shows the original title and note. Todos are kept in
   `wrkpanel.db` (max 12 KB each: the prompt goes through tmux, which refuses longer
   commands). Removing a project keeps its todos; they show again if you add the folder back.
+- **Todo types**: prebuilt instructions that go with a todo. A todo's **Type** (in its dialog) adds the
+  type's instructions after the title and note when it starts, and starts Claude in the type's mode
+  (`--permission-mode plan`, `auto` or `acceptEdits`, or as usual). **Todo types** (top of the page)
+  lists them: click one to edit it, **+ New type** adds one, ★ picks the type new todos get (★ on
+  **None**: new todos get no type). The first start seeds five: Goal (fire and forget) ★ (auto mode),
+  Goal (plan, review, push) (plan mode), Grilling session, Plan (plan mode) and Artifact creation. They
+  are ordinary types after that: edit or delete them as you like. A todo keeps only which type it has,
+  so editing a type changes the todos not started yet; a started session keeps what it was sent (its
+  card shows the type, ⓘ the instructions). Deleting a type moves its todos to None. The type's
+  instructions count toward the 12 KB limit.
 - **Artifacts**: the claude.ai artifacts (pages and docs) a session published, updated, read or opened.
   A card shows **N artifacts** (click for the links) and the terminal bar an **Artifacts · N** button.
   Each project has an **Artifacts** list under its sessions: every artifact any session in its folder
@@ -154,6 +164,8 @@ server/
   db.ts        SQLite store (wrkpanel.db), migrations, one-time JSON import
   projects.ts  project list
   todos.ts     todos: parked sessions per project, ▶ starts one
+  todoTypes.ts todo types: instructions + start mode, the default one
+  todo-seeds.ts the todo types a new database starts with
   artifacts.ts artifact links read from transcripts
   attach.ts    node-pty <-> WebSocket bridge
   status.ts    status badges: hook events -> state, interrupt / approval detection
