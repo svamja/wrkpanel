@@ -6,6 +6,8 @@ export interface Session {
   attached: number;
   /** null: no hook has reported (session started before status badges). */
   status: Status | null;
+  /** Started from a todo; api.sessionTodo() fetches it. */
+  todo: boolean;
 }
 
 export interface Project {
@@ -13,6 +15,16 @@ export interface Project {
   path: string;
   name: string;
   added: number;
+}
+
+/** A parked session: ▶ starts a session in the project with title + text as the first prompt. */
+export interface Todo {
+  id: string;
+  /** The project's folder (Project.path). */
+  project: string;
+  title: string;
+  text: string;
+  created: number;
 }
 
 export interface Status {
@@ -42,13 +54,19 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
 }
 
 export const api = {
-  sessions: () => call<{ home: string; projects: Project[]; sessions: Session[] }>('GET', '/api/sessions'),
+  sessions: () => call<{ home: string; projects: Project[]; sessions: Session[]; todos: Todo[] }>('GET', '/api/sessions'),
   create: (name: string, cwd: string, cont: boolean) =>
     call<Session>('POST', '/api/sessions', { name, cwd, continue: cont }),
   rename: (id: string, name: string) =>
     call<{ id: string; name: string }>('PATCH', `/api/sessions/${encodeURIComponent(id)}`, { name }),
   addProject: (path: string) => call<Project>('POST', '/api/projects', { path }),
   removeProject: (path: string) => call<void>('DELETE', `/api/projects?path=${encodeURIComponent(path)}`),
+  addTodo: (project: string, title: string, text: string) => call<Todo>('POST', '/api/todos', { project, title, text }),
+  updateTodo: (id: string, title: string, text: string) =>
+    call<Todo>('PATCH', `/api/todos/${encodeURIComponent(id)}`, { title, text }),
+  removeTodo: (id: string) => call<void>('DELETE', `/api/todos/${encodeURIComponent(id)}`),
+  startTodo: (id: string) => call<Session>('POST', `/api/todos/${encodeURIComponent(id)}/start`),
+  sessionTodo: (id: string) => call<{ title: string; text: string }>('GET', `/api/sessions/${encodeURIComponent(id)}/todo`),
   kill: (id: string) => call<void>('DELETE', `/api/sessions/${encodeURIComponent(id)}`),
   folders: () => call<{ home: string; folders: string[] }>('GET', '/api/folders'),
 };

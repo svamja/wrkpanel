@@ -3,7 +3,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal } from '@xterm/xterm';
 import { api, h, tildify } from './api';
-import { renameDialog } from './dialogs';
+import { renameDialog, todoInfoDialog } from './dialogs';
 import { navigate, type Cleanup } from './main';
 
 const MAX_BACKOFF_MS = 5000;
@@ -25,6 +25,15 @@ export function termView(root: HTMLElement, id: string): Cleanup {
     'button',
     { class: 'icon', title: 'Rename', 'aria-label': 'Rename session', onclick: () => rename.open(id, title.textContent ?? '') },
     '✎',
+  );
+
+  // Shown once the session turns out to have been started from a todo.
+  const todoInfo = todoInfoDialog();
+  todoInfo.el.addEventListener('close', () => term.focus());
+  const infoBtn = h(
+    'button',
+    { class: 'icon', hidden: true, title: 'Started from a todo: show it', 'aria-label': 'Show the todo this session was started from', onclick: () => todoInfo.open(id) },
+    'ⓘ',
   );
 
   const terminate = h(
@@ -54,13 +63,14 @@ export function termView(root: HTMLElement, id: string): Cleanup {
         'header',
         { class: 'bar' },
         h('a', { class: 'button', href: '/', 'data-nav': true, title: 'Back to the list (session keeps running)' }, '← Back'),
-        h('div', { class: 'bar-title' }, title, renameBtn, where),
+        h('div', { class: 'bar-title' }, title, renameBtn, infoBtn, where),
         state,
         terminate,
       ),
       h('div', { class: 'term-wrap' }, host, overlay),
     ),
     rename.el,
+    todoInfo.el,
   );
 
   const term = new Terminal({
@@ -182,6 +192,7 @@ export function termView(root: HTMLElement, id: string): Cleanup {
       if (!s) return showEnded();
       title.textContent = s.name;
       where.textContent = tildify(s.cwd, home);
+      infoBtn.hidden = !s.todo;
       document.title = `${s.name} · wrkpanel`;
       connect();
     })

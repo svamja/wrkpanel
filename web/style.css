@@ -146,6 +146,38 @@ button:disabled { opacity: 0.5; cursor: default; }
 @media (prefers-reduced-motion: reduce) { .state-working .dot { animation: none; } }
 .empty { color: var(--muted); padding: 32px 0; grid-column: 1 / -1; }
 
+/* todo card: a parked session. Dashed until started; the whole card opens the editor. */
+.todo { border-style: dashed; display: flex; flex-direction: column; }
+.todo-edit { all: unset; }
+.todo-text {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.todo .card-meta { margin-top: auto; padding-top: 10px; }
+.todo-tag { border: 1px dashed var(--line); border-radius: 999px; padding: 1px 8px; }
+/* ⓘ on a session started from a todo: always shown (it says something), unlike ✎ which waits for hover */
+.card-top .icon.info { opacity: 1; margin-right: 0; }
+.card-top .icon.info + .icon { margin-left: 0; }
+.todo-info-label { font-size: 12px; color: var(--muted); margin-bottom: -10px; }
+.todo-info {
+  font-size: 14px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 60vh;
+  overflow: auto;
+}
+.todo-info.empty-note { color: var(--muted); }
+.todo-start { position: relative; margin-left: auto; padding: 3px 10px; font-size: 12px; color: var(--accent); }
+.todo-start:hover { border-color: var(--accent); }
+
 /* ---------- dialog ---------- */
 .dialog {
   border: 1px solid var(--line);
@@ -160,7 +192,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .form h2 { margin: 0; font-size: 17px; }
 .form label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
 .form label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--text); }
-.form input:not([type='checkbox']) {
+.form input:not([type='checkbox']), .form textarea {
   font: inherit;
   font-size: 14px;
   padding: 8px 10px;
@@ -169,7 +201,8 @@ button:disabled { opacity: 0.5; cursor: default; }
   background: var(--bg);
   color: var(--text);
 }
-.form input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.form textarea { resize: vertical; min-height: 120px; line-height: 1.45; }
+.form input:focus, .form textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .form-error { color: var(--danger); font-size: 13px; min-height: 1em; }
 .form-error:empty { display: none; }
 .form-actions { display: flex; justify-content: flex-end; gap: 8px; }

@@ -46,6 +46,12 @@ its sessions or project list.
   sessions show under **Other folders**.
 - **+ New session** in a project: give it a name. Tick "continue last conversation" to start with
   `claude --continue`.
+- **+ Todo** in a project parks a session for later: a title and a note. It shows as a dashed card in the
+  project; click it to edit, ✕ to delete. **▶ Start** opens a new session named after the title, sends
+  the title and note as Claude's first message, and moves the todo onto the session: an **ⓘ** on its
+  card (and in the terminal bar) shows the original title and note. Todos are kept in
+  `~/.config/wrkpanel/todos.json` (max 12 KB each: the prompt goes through tmux, which refuses longer
+  commands). Removing a project keeps its todos; they show again if you add the folder back.
 - **Rename** with ✎ on a card (shows on hover) or in the terminal bar. Only the shown name changes; the
   session id and its URL stay the same.
 - **Back** or closing the tab detaches only that view. Claude keeps working.
@@ -107,13 +113,14 @@ server/
   index.ts     HTTP + WebSocket routes, Origin/Host checks, static page, startup
   tmux.ts      list / create / rename / kill sessions, binary lookup, folder suggestions
   projects.ts  project list (JSON file in ~/.config/wrkpanel)
+  todos.ts     todos: parked sessions per project (JSON file), ▶ starts one
   attach.ts    node-pty <-> WebSocket bridge
   status.ts    status badges: hook events -> state, interrupt / approval detection
   config.ts    port, socket name, paths
 web/
   main.ts      router: "/" list, "/s/:id" terminal
   list.ts      sessions grouped by project, cards
-  dialogs.ts   Add project / New session / Rename dialogs
+  dialogs.ts   Add project / New session / Rename / Todo dialogs
   term.ts      xterm.js view, Back / Terminate bar, reconnect
   api.ts       fetch helpers
 tmux.conf      config for the wrkpanel tmux socket only

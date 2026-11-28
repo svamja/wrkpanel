@@ -1,4 +1,4 @@
-import { api, h, tildify, type Project } from './api';
+import { api, h, tildify, type Project, type Todo } from './api';
 
 export interface FormDialog {
   el: HTMLDialogElement;
@@ -127,6 +127,88 @@ export function renameDialog(onRenamed: (id: string, name: string) => void): {
       d.open('Rename session');
       name.value = current; // after open(): form.reset() would clear it
       name.select();
+    },
+  };
+}
+
+/**
+ * Add or edit a todo: a title and a note parked under a project. ▶ on its card later starts a session
+ * with both as the first prompt. ⌘/Ctrl+Enter in the note saves.
+ */
+export function todoDialog(onSaved: () => void): {
+  el: HTMLDialogElement;
+  open: (p: Project, todo?: Todo) => void;
+} {
+  const title = h('input', { name: 'title', required: true, maxlength: '120', placeholder: 'e.g. Add CSV export to reports', autocomplete: 'off' });
+  const text = h('textarea', { name: 'text', rows: '8', placeholder: 'Details for Claude: what to do, where to look, how to check it' });
+  let project: Project | null = null;
+  let editing: Todo | null = null;
+  const d = formDialog({
+    submit: 'Save',
+    fields: [h('label', {}, 'Title', title), h('label', {}, 'Note', text)],
+    async onSubmit(close) {
+      if (editing) await api.updateTodo(editing.id, title.value, text.value);
+      else if (project) await api.addTodo(project.path, title.value, text.value);
+      close();
+      onSaved();
+    },
+  });
+  text.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      text.form?.requestSubmit();
+    }
+  });
+  return {
+    el: d.el,
+    open(p: Project, todo?: Todo) {
+      project = p;
+      editing = todo ?? null;
+      d.open(todo ? 'Edit todo' : `New todo in ${p.name}`);
+      if (todo) {
+        // after open(): form.reset() would clear them
+        title.value = todo.title;
+        text.value = todo.text;
+      }
+    },
+  };
+}
+
+/** Read-only: the todo a session was started from (ⓘ on its card and in the terminal bar). */
+export function todoInfoDialog(): { el: HTMLDialogElement; open: (sessionId: string) => void } {
+  const title = h('h2', {});
+  const body = h('div', { class: 'todo-info' });
+  const close = h('button', { type: 'button', class: 'primary', onclick: () => el.close() }, 'Close');
+  const el = h(
+    'dialog',
+    { class: 'dialog' },
+    h('div', { class: 'form' }, h('div', { class: 'todo-info-label' }, 'Started from todo'), title, body, h('div', { class: 'form-actions' }, close)),
+  );
+  // Fetched on open: the note can be long, so it stays out of the 2 s list refresh.
+  let seq = 0;
+  return {
+    el,
+    open(sessionId: string) {
+      const n = ++seq;
+      title.textContent = 'Loading…';
+      body.textContent = '';
+      body.className = 'todo-info';
+      el.showModal();
+      close.focus();
+      api
+        .sessionTodo(sessionId)
+        .then((t) => {
+          if (n !== seq) return;
+          title.textContent = t.title;
+          body.textContent = t.text || 'No note.';
+          if (!t.text) body.className = 'todo-info empty-note';
+        })
+        .catch((err) => {
+          if (n !== seq) return;
+          title.textContent = 'Could not load the todo';
+          body.textContent = (err as Error).message;
+          body.className = 'todo-info form-error';
+        });
     },
   };
 }

@@ -1,5 +1,5 @@
-import { api, h, tildify, type Project, type Session, type Status } from './api';
-import { addProjectDialog, newSessionDialog, renameDialog } from './dialogs';
+import { api, h, tildify, type Project, type Session, type Status, type Todo } from './api';
+import { addProjectDialog, newSessionDialog, renameDialog, todoDialog, todoInfoDialog } from './dialogs';
 import { navigate, type Cleanup } from './main';
 
 const REFRESH_MS = 2000;
@@ -40,6 +40,7 @@ function statusBadge(st: Status | null): HTMLElement {
 interface Group {
   project: Project | null; // null: "Other folders", sessions outside every project
   sessions: Session[];
+  todos: Todo[]; // always empty for "Other folders"
 }
 
 /** The project whose folder holds `cwd`; the deepest one wins when projects are nested. */
@@ -52,22 +53,31 @@ function projectOf(cwd: string, projects: Project[]): Project | null {
   return best;
 }
 
-function groupSessions(projects: Project[], sessions: Session[]): Group[] {
+function groupSessions(projects: Project[], sessions: Session[], todos: Todo[]): Group[] {
   const byPath = new Map<string, Session[]>(projects.map((p) => [p.path, []]));
   const other: Session[] = [];
   for (const s of sessions) {
     const p = projectOf(s.cwd, projects);
     (p ? byPath.get(p.path)! : other).push(s);
   }
-  const groups: Group[] = projects.map((p) => ({ project: p, sessions: byPath.get(p.path)! }));
-  if (other.length) groups.push({ project: null, sessions: other });
+  const groups: Group[] = projects.map((p) => ({
+    project: p,
+    sessions: byPath.get(p.path)!,
+    todos: todos.filter((t) => t.project === p.path),
+  }));
+  if (other.length) groups.push({ project: null, sessions: other, todos: [] });
   return groups;
 }
 
 interface Actions {
   newSession: (p: Project) => void;
-  removeProject: (p: Project) => void;
+  removeProject: (p: Project, todos: number) => void;
   rename: (s: Session) => void;
+  todoInfo: (s: Session) => void;
+  newTodo: (p: Project) => void;
+  editTodo: (p: Project, t: Todo) => void;
+  removeTodo: (t: Todo) => void;
+  startTodo: (t: Todo, button: HTMLButtonElement) => void;
 }
 
 function card(s: Session, home: string, project: Project | null, act: Actions): HTMLElement {
@@ -82,6 +92,9 @@ function card(s: Session, home: string, project: Project | null, act: Actions): 
       'div',
       { class: 'card-top' },
       h('div', { class: 'card-name' }, s.name),
+      s.todo
+        ? h('button', { class: 'icon info', title: 'Started from a todo: show it', 'aria-label': `Show the todo ${s.name} was started from`, onclick: () => act.todoInfo(s) }, 'ⓘ')
+        : null,
       h('button', { class: 'icon', title: 'Rename', 'aria-label': `Rename ${s.name}`, onclick: () => act.rename(s) }, '✎'),
     ),
     showCwd ? h('div', { class: 'card-cwd', title: s.cwd }, tildify(s.cwd, home)) : null,
@@ -92,6 +105,26 @@ function card(s: Session, home: string, project: Project | null, act: Actions): 
       h('span', {}, `up ${uptime(s.created)}`),
       s.attached > 0 ? h('span', { class: 'badge' }, 'open elsewhere') : null,
     ),
+  );
+}
+
+/** A parked session: click to edit, ▶ to start it as a new session with the note as the first prompt. */
+function todoCard(t: Todo, p: Project, act: Actions): HTMLElement {
+  const start = h('button', { class: 'todo-start', title: 'Start a session with this todo as the first prompt' }, '▶ Start');
+  start.addEventListener('click', () => act.startTodo(t, start));
+  return h(
+    'div',
+    { class: 'card todo' },
+    // Stretched like .card-link on session cards: the card opens the editor; the buttons sit above it.
+    h('button', { class: 'card-link todo-edit', 'aria-label': `Edit todo ${t.title}`, onclick: () => act.editTodo(p, t) }),
+    h(
+      'div',
+      { class: 'card-top' },
+      h('div', { class: 'card-name' }, t.title),
+      h('button', { class: 'icon', title: 'Delete todo', 'aria-label': `Delete todo ${t.title}`, onclick: () => act.removeTodo(t) }, '✕'),
+    ),
+    t.text ? h('div', { class: 'todo-text' }, t.text) : null,
+    h('div', { class: 'card-meta' }, h('span', { class: 'todo-tag' }, 'todo'), start),
   );
 }
 
@@ -113,7 +146,8 @@ function group(g: Group, home: string, act: Actions): HTMLElement {
         ? h(
             'div',
             { class: 'project-actions' },
-            h('button', { class: 'quiet', title: 'Remove from wrkpanel (folder and sessions are not touched)', onclick: () => act.removeProject(p) }, 'Remove'),
+            h('button', { class: 'quiet', title: 'Remove from wrkpanel (folder and sessions are not touched)', onclick: () => act.removeProject(p, g.todos.length) }, 'Remove'),
+            h('button', { title: 'Park a session for later: a title and a note', onclick: () => act.newTodo(p) }, '+ Todo'),
             h('button', { onclick: () => act.newSession(p) }, '+ New session'),
           )
         : null,
@@ -121,8 +155,8 @@ function group(g: Group, home: string, act: Actions): HTMLElement {
     h(
       'div',
       { class: 'grid' },
-      ...(g.sessions.length
-        ? g.sessions.map((s) => card(s, home, p, act))
+      ...(g.sessions.length || g.todos.length
+        ? [...g.sessions.map((s) => card(s, home, p, act)), ...(p ? g.todos.map((t) => todoCard(t, p, act)) : [])]
         : [h('div', { class: 'empty' }, 'No sessions running.')]),
     ),
   );
@@ -136,12 +170,38 @@ export function listView(root: HTMLElement): Cleanup {
   const addProject = addProjectDialog(() => refreshNow());
   const newSession = newSessionDialog((id) => navigate(`/s/${encodeURIComponent(id)}`));
   const rename = renameDialog(() => refreshNow());
+  const todo = todoDialog(() => refreshNow());
+  const todoInfo = todoInfoDialog();
 
   const act: Actions = {
     newSession: (p) => newSession.open(p),
     rename: (s) => rename.open(s.id, s.name),
-    async removeProject(p) {
-      if (!confirm(`Remove "${p.name}" from wrkpanel?\n\nThe folder is not touched, and running sessions keep running under "Other folders".`)) return;
+    todoInfo: (s) => todoInfo.open(s.id),
+    newTodo: (p) => todo.open(p),
+    editTodo: (p, t) => todo.open(p, t),
+    async removeTodo(t) {
+      if (!confirm(`Delete todo "${t.title}"?`)) return;
+      try {
+        await api.removeTodo(t.id);
+      } catch (err) {
+        alert(`Delete failed: ${(err as Error).message}`);
+      }
+      refreshNow();
+    },
+    async startTodo(t, button) {
+      button.disabled = true;
+      try {
+        const s = await api.startTodo(t.id);
+        navigate(`/s/${encodeURIComponent(s.id)}`);
+      } catch (err) {
+        button.disabled = false;
+        alert(`Start failed: ${(err as Error).message}`);
+        refreshNow();
+      }
+    },
+    async removeProject(p, todos) {
+      const kept = todos ? ` Its ${todos === 1 ? 'todo is' : `${todos} todos are`} kept and show again if you add the folder back.` : '';
+      if (!confirm(`Remove "${p.name}" from wrkpanel?\n\nThe folder is not touched, and running sessions keep running under "Other folders".${kept}`)) return;
       try {
         await api.removeProject(p.path);
       } catch (err) {
@@ -167,6 +227,8 @@ export function listView(root: HTMLElement): Cleanup {
     addProject.el,
     newSession.el,
     rename.el,
+    todo.el,
+    todoInfo.el,
   );
 
   let alive = true;
@@ -182,18 +244,19 @@ export function listView(root: HTMLElement): Cleanup {
     }
     inflight = true;
     try {
-      const { home, projects, sessions } = await api.sessions();
+      const { home, projects, sessions, todos } = await api.sessions();
       if (!alive) return;
       status.textContent = '';
       status.className = 'status';
       // Re-render only when something visible changed (keeps hover/focus stable), but uptime ticks.
       const key = JSON.stringify([
         projects.map((p) => p.path),
-        sessions.map((s) => [s.id, s.name, s.cwd, s.attached > 0, uptime(s.created), s.status?.state, s.status?.detail, s.status && uptime(s.status.since)]),
+        todos.map((t) => [t.id, t.project, t.title, t.text]),
+        sessions.map((s) => [s.id, s.name, s.cwd, s.todo, s.attached > 0, uptime(s.created), s.status?.state, s.status?.detail, s.status && uptime(s.status.since)]),
       ]);
       if (key !== lastKey) {
         lastKey = key;
-        const list = groupSessions(projects, sessions);
+        const list = groupSessions(projects, sessions, todos);
         groups.replaceChildren(
           ...(list.length
             ? list.map((g) => group(g, home, act))
@@ -228,5 +291,7 @@ export function listView(root: HTMLElement): Cleanup {
     addProject.el.remove();
     newSession.el.remove();
     rename.el.remove();
+    todo.el.remove();
+    todoInfo.el.remove();
   };
 }

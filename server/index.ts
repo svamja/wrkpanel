@@ -8,7 +8,8 @@ import { bridge, killAllAttach } from './attach.js';
 import { DEV, DEV_PORT, HOST, ID_RE, PORT, WEB_DIR } from './config.js';
 import { addProject, listProjects, removeProject } from './projects.js';
 import { checkInterrupts, forget, handleHook } from './status.js';
-import { HttpError, createSession, init, killSession, listSessions, recentFolders, renameSession, type CreateInput } from './tmux.js';
+import { addTodo, listTodos, removeTodo, startTodo, updateTodo } from './todos.js';
+import { HttpError, createSession, getSessionTodo, init, killSession, listSessions, recentFolders, renameSession, type CreateInput } from './tmux.js';
 
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? 'warn' } });
 
@@ -58,15 +59,21 @@ app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
 
 await app.register(websocket, { options: { maxPayload: 1024 * 1024 } });
 
-// One call fills the whole list page: projects and the sessions grouped under them.
-app.get('/api/sessions', async () => ({
-  home: homedir(),
-  projects: listProjects(),
-  sessions: await checkInterrupts(await listSessions()),
-}));
+// One call fills the whole list page: projects, and the sessions and todos grouped under them.
+app.get('/api/sessions', async () => {
+  const projects = listProjects();
+  const paths = new Set(projects.map((p) => p.path));
+  return {
+    home: homedir(),
+    projects,
+    sessions: await checkInterrupts(await listSessions()),
+    todos: listTodos().filter((t) => paths.has(t.project)), // a removed project's todos wait in the file
+  };
+});
 
 app.post('/api/sessions', async (req, reply) => {
-  const session = await createSession((req.body ?? {}) as CreateInput);
+  const { name, cwd, continue: cont } = (req.body ?? {}) as CreateInput; // never `prompt`: only todos set that
+  const session = await createSession({ name, cwd, continue: cont });
   forget(session.id); // an id can be reused after its old session ended
   return reply.code(201).send(session);
 });
@@ -83,6 +90,13 @@ app.patch<{ Params: { id: string }; Body: { name?: unknown } }>('/api/sessions/:
   return { id: req.params.id, name };
 });
 
+// The todo a session was started from (ⓘ on its card). 404 when it wasn't started from one.
+app.get<{ Params: { id: string } }>('/api/sessions/:id/todo', async (req) => {
+  const todo = await getSessionTodo(req.params.id);
+  if (!todo) throw new HttpError(404, 'session was not started from a todo');
+  return todo;
+});
+
 app.delete<{ Params: { id: string } }>('/api/sessions/:id', async (req, reply) => {
   await killSession(req.params.id);
   return reply.code(204).send();
@@ -96,6 +110,30 @@ app.post<{ Body: { path?: unknown } }>('/api/projects', async (req, reply) => {
 app.delete<{ Querystring: { path?: string } }>('/api/projects', async (req, reply) => {
   removeProject(req.query.path);
   return reply.code(204).send();
+});
+
+type TodoBody = { project?: unknown; title?: unknown; text?: unknown };
+
+app.post<{ Body: TodoBody }>('/api/todos', async (req, reply) => {
+  const project = req.body?.project;
+  if (typeof project !== 'string' || !listProjects().some((p) => p.path === project)) {
+    throw new HttpError(400, 'project must be one of your projects');
+  }
+  return reply.code(201).send(addTodo(project, req.body ?? {}));
+});
+
+app.patch<{ Params: { id: string }; Body: TodoBody }>('/api/todos/:id', async (req) => updateTodo(req.params.id, req.body ?? {}));
+
+app.delete<{ Params: { id: string } }>('/api/todos/:id', async (req, reply) => {
+  removeTodo(req.params.id);
+  return reply.code(204).send();
+});
+
+// ▶: start a session from the todo (todo text = first prompt); the todo is removed.
+app.post<{ Params: { id: string } }>('/api/todos/:id/start', async (req, reply) => {
+  const session = await startTodo(req.params.id);
+  forget(session.id);
+  return reply.code(201).send(session);
 });
 
 app.get('/api/folders', async () => ({ home: homedir(), folders: recentFolders() }));

@@ -144,6 +144,27 @@ session). The **needs a browser check** items can only be confirmed by hand in a
 - [x] Tested headless (curl, separate socket/port/data dir)
 - [ ] **Needs a browser check:** grouping, the three dialogs, ✎ on hover, rename from the terminal bar
 
+### 7. Todos (parked sessions)
+- [x] `server/todos.ts`: todos kept in `~/.config/wrkpanel/todos.json` (atomic write), keyed by project path.
+      `POST /api/todos` (400 unknown project / empty title / over 12 KB), `PATCH` and `DELETE /api/todos/:id`
+      (400 bad id, 404 unknown). `GET /api/sessions` returns `todos` for current projects only
+- [x] `POST /api/todos/:id/start`: new session named after the title, `claude … -- "<title>\n\n<note>"`
+      (`--` so a title starting with `-` is not a flag). The todo is removed first and put back if the
+      session fails to start, so it can't be started twice
+- [x] tmux refuses a command over ~16 KB ("command too long"), hence the 12 KB cap on title + note
+- [x] `POST /api/sessions` no longer passes a `prompt` from the request body through
+- [x] Cards: dashed, click to edit, ✕ delete, ▶ Start opens the new session; "+ Todo" per project;
+      ⌘/Ctrl+Enter saves from the note
+- [x] Tested headless against a real Claude session (separate socket/port/data dir): validation, edit,
+      delete, start (prompt submitted, reply received, badge back to waiting), second start 404, folder
+      gone → 400 and todo kept, remove/re-add project keeps todos
+- [x] A started todo stays on its session as the tmux option `@wp_todo` (the exact prompt, so it fits
+      wherever new-session did). `GET /api/sessions` has `todo: true` for those; `GET /api/sessions/:id/todo`
+      returns `{title, text}` (404 for a plain session or unknown id). Kept across rename, gone with the session
+- [x] ⓘ on the card (always shown) and in the terminal bar opens a read-only view, fetched on open
+- [x] Tested headless: note with blank lines, quotes, tab and `#{…}` comes back exactly; empty note; rename
+- [ ] **Needs a browser check:** todo cards, the todo dialog, ▶ Start, ⓘ on card and terminal bar
+
 ### Out of scope for the MVP
 - Sessions started from a plain terminal (shell alias that uses the wrkpanel socket)
 - Browsing and resuming past sessions (`claude --resume`)
