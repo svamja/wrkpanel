@@ -1,5 +1,7 @@
 export interface Session {
   id: string;
+  /** The session record's stable id (`s-<hex>`); a card's key for reordering. */
+  uid: string;
   name: string;
   cwd: string;
   created: number;
@@ -10,6 +12,8 @@ export interface Session {
   todo: boolean;
   /** claude.ai artifacts this session published, updated, read or opened; latest first. */
   artifacts: Artifact[];
+  /** Place among its project's cards (sessions and todos together), lowest first. */
+  pos: number;
 }
 
 /** A claude.ai artifact (page or doc) a session touched, read from its Claude transcript. */
@@ -39,6 +43,8 @@ export interface Todo {
   title: string;
   text: string;
   created: number;
+  /** Place among its project's cards, like Session.pos. */
+  pos: number;
 }
 
 export interface Status {
@@ -84,6 +90,8 @@ export const api = {
   removeTodo: (id: string) => call<void>('DELETE', `/api/todos/${encodeURIComponent(id)}`),
   startTodo: (id: string) => call<Session>('POST', `/api/todos/${encodeURIComponent(id)}/start`),
   sessionTodo: (id: string) => call<{ title: string; text: string }>('GET', `/api/sessions/${encodeURIComponent(id)}/todo`),
+  /** Drag and drop: one project's cards (session uids, todo ids) in their new order. */
+  reorder: (keys: string[]) => call<void>('PUT', '/api/order', { keys }),
   kill: (id: string) => call<void>('DELETE', `/api/sessions/${encodeURIComponent(id)}`),
   folders: () => call<{ home: string; folders: string[] }>('GET', '/api/folders'),
 };

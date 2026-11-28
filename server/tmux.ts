@@ -28,6 +28,8 @@ export interface Session {
   status: Status | null;
   /** Started from a todo: its prompt is kept on the session record (GET /api/sessions/:id/todo). Set by sessions.ts. */
   todo: boolean;
+  /** Place among its project's cards, from the session record (see order.ts). Set by sessions.ts. */
+  pos: number;
 }
 
 export type StatusState = 'working' | 'waiting' | 'needs';
@@ -164,6 +166,7 @@ export async function listSessions(): Promise<Session[]> {
         attached: Number(attached) || 0,
         status: parseStatus(state, detail, since, transcript),
         todo: false,
+        pos: 0,
       };
     })
     .filter((s) => ID_RE.test(s.id))
@@ -297,7 +300,7 @@ export async function createSession(spec: CreateSpec): Promise<Session> {
   const status: Status = { state: 'waiting', detail: '', since: Date.now(), transcript: '' };
   await setStatus(id, status);
 
-  return { id, uid, name, cwd, created: Date.now(), attached: 0, status, todo: Boolean(spec.prompt) };
+  return { id, uid, name, cwd, created: Date.now(), attached: 0, status, todo: Boolean(spec.prompt), pos: 0 }; // pos: sessions.ts
 }
 
 /** Tag a live session with its record's uid (sessions started before records existed). */

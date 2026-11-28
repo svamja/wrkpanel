@@ -48,6 +48,8 @@ export interface SessionRecord {
   endReason: EndReason | null;
   /** Claude's SessionEnd reason (prompt_input_exit, logout, other…), when it sent one. */
   endDetail: string | null;
+  /** Place among its project's cards on the list page, lowest first (see order.ts). */
+  pos: number;
 }
 
 export interface Conversation {
@@ -59,7 +61,7 @@ export interface Conversation {
 }
 
 const SELECT = `SELECT uid, tmux_id AS tmuxId, name, cwd, origin, origin_ref AS originRef, prompt, state, created,
-  ended, end_reason AS endReason, end_detail AS endDetail FROM sessions`;
+  ended, end_reason AS endReason, end_detail AS endDetail, pos FROM sessions`;
 
 /** How long after a SessionEnd hook to look whether the tmux session went away. */
 const EXIT_CHECK_MS = 2000;
@@ -86,10 +88,10 @@ function newUid(): string {
 function insert(r: SessionRecord): void {
   db()
     .prepare(
-      `INSERT INTO sessions (uid, tmux_id, name, cwd, origin, origin_ref, prompt, state, created, ended, end_reason, end_detail)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO sessions (uid, tmux_id, name, cwd, origin, origin_ref, prompt, state, created, ended, end_reason, end_detail, pos)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .run(r.uid, r.tmuxId, r.name, r.cwd, r.origin, r.originRef, r.prompt, r.state, r.created, r.ended, r.endReason, r.endDetail);
+    .run(r.uid, r.tmuxId, r.name, r.cwd, r.origin, r.originRef, r.prompt, r.state, r.created, r.ended, r.endReason, r.endDetail, r.pos);
 }
 
 // ---------- conversations ----------
@@ -175,6 +177,8 @@ export interface StartInput {
   prompt?: string;
   /** The todo being started. */
   todoId?: string;
+  /** The todo's place among the cards, which the session takes over. Default: last. */
+  pos?: number;
 }
 
 /** Start a session: its record goes in first, so hooks from Claude's first second already find it. */
@@ -186,13 +190,15 @@ export async function startSession(input: StartInput): Promise<Session> {
   busy.add(uid);
   try {
     await endStale(id); // freeId picked an id no live session has: a record still running under it is stale
+    const pos = input.pos ?? Date.now();
     insert({
       uid, tmuxId: id, name, cwd,
       origin: input.prompt ? 'todo' : 'manual', originRef: input.todoId ?? null, prompt: input.prompt ?? null,
-      state: 'running', created: Date.now(), ended: null, endReason: null, endDetail: null,
+      state: 'running', created: Date.now(), ended: null, endReason: null, endDetail: null, pos,
     });
     try {
-      return await tmux.createSession({ id, uid, name, cwd, continue: input.continue === true, prompt: input.prompt });
+      const session = await tmux.createSession({ id, uid, name, cwd, continue: input.continue === true, prompt: input.prompt });
+      return { ...session, pos };
     } catch (err) {
       if (await tmux.sessionExists(id)) await tmux.killSession(id).catch(() => {}); // half set up
       db().prepare('DELETE FROM sessions WHERE uid = ?').run(uid);
@@ -289,7 +295,7 @@ async function adopt(s: Session): Promise<SessionRecord> {
   const rec: SessionRecord = {
     uid, tmuxId: s.id, name: s.name, cwd: s.cwd,
     origin: prompt ? 'todo' : 'manual', originRef: null, prompt,
-    state: 'running', created: s.created, ended: null, endReason: null, endDetail: null,
+    state: 'running', created: s.created, ended: null, endReason: null, endDetail: null, pos: s.created,
   };
   insert(rec);
   if (!s.uid) await tmux.setUid(s.id, uid).catch(() => {}); // gone already: the next reconcile ends it
@@ -312,6 +318,7 @@ async function reconcileLocked(live: Session[]): Promise<Session[]> {
     seen.add(rec.uid);
     s.uid = rec.uid;
     s.todo = rec.origin === 'todo';
+    s.pos = rec.pos;
     const t = s.status?.transcript;
     if (t) addConversation(rec.uid, claudeIdOf(t), t, null); // also covers sessions adopted mid-conversation
   }

@@ -8,6 +8,7 @@ import { artifactsOf, listArtifacts } from './artifacts.js';
 import { bridge, killAllAttach } from './attach.js';
 import { DB_FILE, DEV, DEV_PORT, HOST, ID_RE, PORT, WEB_DIR } from './config.js';
 import { closeDb, db } from './db.js';
+import { reorder } from './order.js';
 import { addProject, isProject, listProjects, removeProject } from './projects.js';
 import { listEnded, onHook, reconcile, rename, sessionTodo, startSession, syncLive, syncOne, terminate, type StartInput } from './sessions.js';
 import { checkInterrupts, forget, handleHook } from './status.js';
@@ -188,6 +189,12 @@ app.post<{ Params: { id: string } }>('/api/todos/:id/start', async (req, reply) 
   const session = await startTodo(req.params.id);
   forget(session.id);
   return reply.code(201).send(session);
+});
+
+// Drag and drop on the list page: one project's cards (session uids and todo ids) in their new order.
+app.put<{ Body: { keys?: unknown } }>('/api/order', async (req, reply) => {
+  reorder(req.body?.keys);
+  return reply.code(204).send();
 });
 
 app.get('/api/folders', async () => ({ home: homedir(), folders: recentFolders() }));

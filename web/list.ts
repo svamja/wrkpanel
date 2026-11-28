@@ -26,10 +26,14 @@ function statusBadge(st: Status | null): HTMLElement {
   );
 }
 
+/** One card in a project's grid. Sessions and todos share one order (pos), changed only by drag and drop. */
+type Card = { kind: 'session'; key: string; s: Session } | { kind: 'todo'; key: string; t: Todo };
+
 interface Group {
   project: Project | null; // null: "Other folders", sessions outside every project
-  sessions: Session[];
-  todos: Todo[]; // always empty for "Other folders"
+  /** Sessions and todos (never todos for "Other folders"), in card order. */
+  cards: Card[];
+  todos: number;
   /** Every artifact a session in the project's folder ever touched (empty for "Other folders"). */
   artifacts: Artifact[];
 }
@@ -65,14 +69,22 @@ function groupSessions(projects: Project[], sessions: Session[], todos: Todo[], 
     (p ? byPath.get(p.path)! : other).push(s);
   }
   const arts = artifactsByProject(projects, artifacts);
-  const groups: Group[] = projects.map((p) => ({
-    project: p,
-    sessions: byPath.get(p.path)!,
-    todos: todos.filter((t) => t.project === p.path),
-    artifacts: arts.get(p.path)!,
-  }));
-  if (other.length) groups.push({ project: null, sessions: other, todos: [], artifacts: [] });
+  const groups: Group[] = projects.map((p) => {
+    const ts = todos.filter((t) => t.project === p.path);
+    return { project: p, cards: cardsOf(byPath.get(p.path)!, ts), todos: ts.length, artifacts: arts.get(p.path)! };
+  });
+  if (other.length) groups.push({ project: null, cards: cardsOf(other, []), todos: 0, artifacts: [] });
   return groups;
+}
+
+/** Sessions and todos merged by pos; equal pos (never set apart) by creation, oldest first. */
+function cardsOf(sessions: Session[], todos: Todo[]): Card[] {
+  const created = (c: Card) => (c.kind === 'session' ? c.s.created : c.t.created);
+  const pos = (c: Card) => (c.kind === 'session' ? c.s.pos : c.t.pos);
+  return [
+    ...sessions.map((s): Card => ({ kind: 'session', key: s.uid, s })),
+    ...todos.map((t): Card => ({ kind: 'todo', key: t.id, t })),
+  ].sort((a, b) => pos(a) - pos(b) || created(a) - created(b));
 }
 
 interface Actions {
@@ -88,6 +100,8 @@ interface Actions {
   /** Whether a project's artifact list is expanded (kept across re-renders). */
   artifactsOpen: (p: Project) => boolean;
   setArtifactsOpen: (p: Project, open: boolean) => void;
+  /** Makes a grid's cards draggable into a new order. */
+  sortable: (grid: HTMLElement) => void;
 }
 
 function card(s: Session, home: string, project: Project | null, act: Actions): HTMLElement {
@@ -95,9 +109,10 @@ function card(s: Session, home: string, project: Project | null, act: Actions): 
   const showCwd = !project || s.cwd !== project.path;
   return h(
     'div',
-    { class: 'card' },
+    { class: 'card', draggable: 'true', 'data-key': s.uid },
     // A stretched link (see .card-link) so the rename button can sit inside the card without nesting in <a>.
-    h('a', { class: 'card-link', href: `/s/${encodeURIComponent(s.id)}`, 'data-nav': true, 'aria-label': `Open ${s.name}` }),
+    // Not draggable itself: a drag moves the whole card (see sortable).
+    h('a', { class: 'card-link', href: `/s/${encodeURIComponent(s.id)}`, 'data-nav': true, draggable: 'false', 'aria-label': `Open ${s.name}` }),
     h(
       'div',
       { class: 'card-top' },
@@ -131,7 +146,7 @@ function todoCard(t: Todo, p: Project, act: Actions): HTMLElement {
   start.addEventListener('click', () => act.startTodo(t, start));
   return h(
     'div',
-    { class: 'card todo' },
+    { class: 'card todo', draggable: 'true', 'data-key': t.id },
     // Stretched like .card-link on session cards: the card opens the editor; the buttons sit above it.
     h('button', { class: 'card-link todo-edit', 'aria-label': `Edit todo ${t.title}`, onclick: () => act.editTodo(p, t) }),
     h(
@@ -159,6 +174,14 @@ function projectArtifacts(p: Project, artifacts: Artifact[], act: Actions): HTML
 
 function group(g: Group, home: string, act: Actions): HTMLElement {
   const p = g.project;
+  const grid = h(
+    'div',
+    { class: 'grid' },
+    ...(g.cards.length
+      ? g.cards.map((c) => (c.kind === 'session' ? card(c.s, home, p, act) : todoCard(c.t, p!, act)))
+      : [h('div', { class: 'empty' }, 'No sessions running.')]),
+  );
+  act.sortable(grid);
   return h(
     'section',
     { class: 'project' },
@@ -175,21 +198,102 @@ function group(g: Group, home: string, act: Actions): HTMLElement {
         ? h(
             'div',
             { class: 'project-actions' },
-            h('button', { class: 'quiet', title: 'Remove from wrkpanel (folder and sessions are not touched)', onclick: () => act.removeProject(p, g.todos.length) }, 'Remove'),
+            h('button', { class: 'quiet', title: 'Remove from wrkpanel (folder and sessions are not touched)', onclick: () => act.removeProject(p, g.todos) }, 'Remove'),
             h('button', { title: 'Park a session for later: a title and a note', onclick: () => act.newTodo(p) }, '+ Todo'),
             h('button', { onclick: () => act.newSession(p) }, '+ New session'),
           )
         : null,
     ),
-    h(
-      'div',
-      { class: 'grid' },
-      ...(g.sessions.length || g.todos.length
-        ? [...g.sessions.map((s) => card(s, home, p, act)), ...(p ? g.todos.map((t) => todoCard(t, p, act)) : [])]
-        : [h('div', { class: 'empty' }, 'No sessions running.')]),
-    ),
+    grid,
     p && g.artifacts.length ? projectArtifacts(p, g.artifacts, act) : null,
   );
+}
+
+/** The keys of a grid's cards, in page order. */
+function keysOf(grid: HTMLElement): string[] {
+  return [...grid.children].map((el) => (el as HTMLElement).dataset.key).filter((k): k is string => !!k);
+}
+
+/** The card being dragged; the list holds off re-rendering while it is set. */
+interface Drag {
+  card: HTMLElement | null;
+}
+
+/**
+ * Reorder a grid's cards by drag and drop: the card moves in the page as it is dragged over the others
+ * (before a card when over its left half, after it when over its right half); on drop `commit` gets the
+ * new order. Esc or a drop outside the grid puts it back. Alt+arrow keys move a focused card one place.
+ * Cards stay in their own project: a drag over another grid does nothing.
+ */
+function makeSortable(grid: HTMLElement, drag: Drag, commit: (keys: string[] | null, focus?: string) => void): void {
+  let before: string[] = [];
+  let dropped = false;
+  const cardAt = (t: EventTarget | null) => {
+    const c = t instanceof Element ? t.closest<HTMLElement>('.card[data-key]') : null;
+    return c && c.parentElement === grid ? c : null;
+  };
+
+  grid.addEventListener('dragstart', (e) => {
+    const card = cardAt(e.target);
+    if (!card || !e.dataTransfer) return;
+    drag.card = card;
+    before = keysOf(grid);
+    dropped = false;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('application/x-wrkpanel-card', card.dataset.key!); // Firefox drags nothing without data
+    requestAnimationFrame(() => drag.card === card && card.classList.add('dragging')); // after the browser took the drag image
+  });
+
+  grid.addEventListener('dragover', (e) => {
+    const card = drag.card;
+    if (!card || card.parentElement !== grid) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    const over = cardAt(e.target);
+    let ref: Element | null | undefined; // insert the card before this (null: at the end)
+    if (over && over !== card) {
+      const r = over.getBoundingClientRect();
+      ref = e.clientX > r.left + r.width / 2 ? over.nextElementSibling : over;
+    } else if (!over && e.target === grid) {
+      const last = grid.lastElementChild;
+      const r = last?.getBoundingClientRect();
+      if (last !== card && r && (e.clientY > r.bottom || (e.clientY >= r.top && e.clientX > r.right))) ref = null;
+    }
+    if (ref !== undefined && ref !== card && ref !== card.nextElementSibling) grid.insertBefore(card, ref);
+  });
+
+  grid.addEventListener('drop', (e) => {
+    if (!drag.card || drag.card.parentElement !== grid) return;
+    e.preventDefault();
+    dropped = true;
+  });
+
+  grid.addEventListener('dragend', () => {
+    const card = drag.card;
+    if (!card) return;
+    drag.card = null;
+    card.classList.remove('dragging');
+    const after = keysOf(grid);
+    if (dropped && after.join() !== before.join()) return commit(after);
+    if (!dropped) {
+      const byKey = new Map([...grid.children].map((el) => [(el as HTMLElement).dataset.key, el]));
+      for (const k of before) grid.append(byKey.get(k)!);
+    }
+    commit(null);
+  });
+
+  grid.addEventListener('keydown', (e) => {
+    if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const dir = e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : 0;
+    const card = cardAt(e.target);
+    if (!dir || !card) return;
+    e.preventDefault();
+    const sibling = dir < 0 ? card.previousElementSibling : card.nextElementSibling;
+    if (!sibling) return;
+    grid.insertBefore(card, dir < 0 ? sibling : sibling.nextElementSibling);
+    (e.target as HTMLElement).focus(); // moving it in the page dropped the focus
+    commit(keysOf(grid), card.dataset.key);
+  });
 }
 
 export function listView(root: HTMLElement): Cleanup {
@@ -204,11 +308,29 @@ export function listView(root: HTMLElement): Cleanup {
   const todoInfo = todoInfoDialog();
   const artifacts = artifactsDialog();
   const openArtifacts = new Set<string>(); // project paths
+  const drag: Drag = { card: null };
+  /** A card moved with the keyboard: focus it again once the list re-renders. */
+  let refocus: string | null = null;
+
+  /** A grid's new card order (null: the drag was undone): save it, then show what the server has. */
+  async function commitOrder(keys: string[] | null, focus?: string): Promise<void> {
+    if (keys) {
+      refocus = focus ?? null;
+      try {
+        await api.reorder(keys);
+      } catch (err) {
+        alert(`Reorder failed: ${(err as Error).message}`);
+        lastKey = ''; // the page shows the new order: draw the saved one again
+      }
+    }
+    refreshNow();
+  }
 
   const act: Actions = {
     artifacts: (s) => artifacts.open(`Artifacts in ${s.name}`, s.artifacts),
     artifactsOpen: (p) => openArtifacts.has(p.path),
     setArtifactsOpen: (p, open) => void (open ? openArtifacts.add(p.path) : openArtifacts.delete(p.path)),
+    sortable: (grid) => makeSortable(grid, drag, (keys, focus) => void commitOrder(keys, focus)),
     newSession: (p) => newSession.open(p),
     rename: (s) => rename.open(s.id, s.name),
     todoInfo: (s) => todoInfo.open(s.id),
@@ -287,11 +409,12 @@ export function listView(root: HTMLElement): Cleanup {
       // Re-render only when something visible changed (keeps hover/focus stable), but uptime ticks.
       const key = JSON.stringify([
         projects.map((p) => p.path),
-        todos.map((t) => [t.id, t.project, t.title, t.text]),
-        sessions.map((s) => [s.id, s.name, s.cwd, s.todo, s.attached > 0, uptime(s.created), s.status?.state, s.status?.detail, s.status && uptime(s.status.since), s.artifacts.map((a) => [a.url, a.title])]),
+        todos.map((t) => [t.id, t.project, t.title, t.text, t.pos]),
+        sessions.map((s) => [s.id, s.uid, s.pos, s.name, s.cwd, s.todo, s.attached > 0, uptime(s.created), s.status?.state, s.status?.detail, s.status && uptime(s.status.since), s.artifacts.map((a) => [a.url, a.title])]),
         links.map((a) => [a.url, a.title, a.cwds, uptime(a.last)]),
       ]);
-      if (key !== lastKey) {
+      // Not mid-drag: that would drop the card being dragged. The drop refreshes again.
+      if (key !== lastKey && !drag.card) {
         lastKey = key;
         const list = groupSessions(projects, sessions, todos, links);
         groups.replaceChildren(
@@ -299,6 +422,11 @@ export function listView(root: HTMLElement): Cleanup {
             ? list.map((g) => group(g, home, act))
             : [h('div', { class: 'empty' }, 'No projects yet. Add a project folder, then start sessions in it.')]),
         );
+        if (refocus) {
+          const moved = [...groups.querySelectorAll<HTMLElement>('.card[data-key]')].find((c) => c.dataset.key === refocus);
+          if (document.activeElement === document.body) moved?.querySelector<HTMLElement>('.card-link')?.focus();
+          refocus = null;
+        }
       }
     } catch (err) {
       if (!alive) return;

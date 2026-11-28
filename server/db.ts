@@ -6,7 +6,8 @@ import { ARTIFACTS_FILE, DATA_DIR, DB_FILE, PROJECTS_FILE, TODOS_FILE } from './
 /**
  * wrkpanel's own data, in one SQLite file (~/.config/wrkpanel/wrkpanel.db): projects, todos, session
  * records and artifact links. node:sqlite is built into Node 22; it is synchronous, so a write never
- * interleaves with another one. Schema changes go in MIGRATIONS, tracked with PRAGMA user_version.
+ * interleaves with another one. Schema changes go in MIGRATIONS, tracked with PRAGMA user_version;
+ * a new column on an existing table can go in COLUMNS instead.
  *
  * The first start after the move to SQLite imports projects.json, todos.json and artifacts.json once.
  * Those files are left where they are and never read again.
@@ -85,6 +86,29 @@ const MIGRATIONS: ((db: DatabaseSync) => void)[] = [
   },
 ];
 
+/**
+ * Columns added to existing tables, checked by name on every start instead of counted in
+ * user_version: work on another branch can take the same migration number, and a database migrated
+ * by that branch must still get these. `fill` sets the column on the rows already there.
+ */
+const COLUMNS: { table: string; column: string; def: string; fill: string }[] = [
+  // Card order: sessions and todos share one order within a project (the list page sorts the cards
+  // by pos, see order.ts). Existing cards keep their creation order; a new card goes last.
+  { table: 'sessions', column: 'pos', def: 'REAL NOT NULL DEFAULT 0', fill: 'UPDATE sessions SET pos = created' },
+  { table: 'todos', column: 'pos', def: 'REAL NOT NULL DEFAULT 0', fill: 'UPDATE todos SET pos = created' },
+];
+
+function addColumns(db: DatabaseSync): void {
+  for (const c of COLUMNS) {
+    const cols = db.prepare(`SELECT name FROM pragma_table_info(?)`).all(c.table) as { name: string }[];
+    if (cols.some((r) => r.name === c.column)) continue;
+    tx(db, () => {
+      db.exec(`ALTER TABLE ${c.table} ADD COLUMN ${c.column} ${c.def}`);
+      db.exec(c.fill);
+    });
+  }
+}
+
 function readJson(file: string, key: string): unknown[] {
   if (!existsSync(file)) return [];
   try {
@@ -162,6 +186,7 @@ export function db(): DatabaseSync {
   const d = new DatabaseSync(DB_FILE);
   d.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 2000;');
   migrate(d);
+  addColumns(d);
   handle = d;
   return d;
 }

@@ -61,6 +61,11 @@ its sessions or project list.
   before Terminate, and once more when a session ends) and kept in `wrkpanel.db`. Only sessions that report status
   (started by wrkpanel since badges) have a transcript to read. Templates that Claude only looked at
   (Artifact types, quickstart) are not listed.
+- **Card order**: sessions and todos share one order in each project, and nothing reorders them by
+  itself (not status, not activity). A new card goes last; a started todo's session takes the todo's
+  place. Drag a card onto another to move it there (left half: before it, right half: after it); Esc or
+  dropping outside the project puts it back. With a card focused, **Alt+←/→** (or ↑/↓) moves it one place.
+  The order is kept in `wrkpanel.db`.
 - **Rename** with ✎ on a card (shows on hover) or in the terminal bar. Only the shown name changes; the
   session id and its URL stay the same.
 - **Back** or closing the tab detaches only that view. Claude keeps working.

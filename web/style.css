@@ -303,3 +303,6 @@ button:disabled { opacity: 0.5; cursor: default; }
   .bar-cwd { display: none; }
   .project-path { display: none; }
 }
+
+/* drag and drop: the card being dragged stays in the grid as a faded placeholder */
+.card.dragging { opacity: 0.35; }

@@ -19,6 +19,8 @@ export interface Todo {
   text: string;
   /** Unix ms */
   created: number;
+  /** Place among the project's cards (sessions and todos), lowest first; see order.ts. */
+  pos: number;
 }
 
 const TODO_ID_RE = /^t-[0-9a-f]{12}$/;
@@ -29,14 +31,14 @@ const TODO_ID_RE = /^t-[0-9a-f]{12}$/;
 const MAX_PROMPT_BYTES = 12_000;
 const MAX_TITLE = 120;
 
-const COLS = 'id, project, title, text, created';
+const COLS = 'id, project, title, text, created, pos';
 
 function get(id: string): Todo | undefined {
   return db().prepare(`SELECT ${COLS} FROM todos WHERE id = ?`).get(id) as Todo | undefined;
 }
 
 function insert(t: Todo): void {
-  db().prepare(`INSERT INTO todos (${COLS}) VALUES (?, ?, ?, ?, ?)`).run(t.id, t.project, t.title, t.text, t.created);
+  db().prepare(`INSERT INTO todos (${COLS}) VALUES (?, ?, ?, ?, ?, ?)`).run(t.id, t.project, t.title, t.text, t.created, t.pos);
 }
 
 /** What Claude receives as its first message. */
@@ -65,14 +67,15 @@ function assertTodoId(id: string): void {
   if (!TODO_ID_RE.test(id)) throw new HttpError(400, 'invalid todo id');
 }
 
-/** Todos, oldest first (the order they were parked in). */
+/** Todos in card order (pos); the page merges them with the sessions by pos. */
 export function listTodos(): Todo[] {
-  return db().prepare(`SELECT ${COLS} FROM todos ORDER BY created, id`).all() as unknown as Todo[];
+  return db().prepare(`SELECT ${COLS} FROM todos ORDER BY pos, created, id`).all() as unknown as Todo[];
 }
 
 /** `project` must be a project path from the list; the caller checks that. */
 export function addTodo(project: string, input: { title?: unknown; text?: unknown }): Todo {
-  const todo: Todo = { id: `t-${randomBytes(6).toString('hex')}`, project, ...clean(input), created: Date.now() };
+  const now = Date.now();
+  const todo: Todo = { id: `t-${randomBytes(6).toString('hex')}`, project, ...clean(input), created: now, pos: now }; // last
   insert(todo);
   return todo;
 }
@@ -94,7 +97,7 @@ export function removeTodo(id: string): void {
 /**
  * Start a todo: a new session in its project folder with the todo as the first prompt. The todo is
  * deleted before the (slow) tmux calls, so a double click or a second tab can't start it twice, and
- * put back if the session fails to start.
+ * put back if the session fails to start. The session takes the todo's place among the cards.
  */
 export async function startTodo(id: string): Promise<Session> {
   assertTodoId(id);
@@ -102,7 +105,7 @@ export async function startTodo(id: string): Promise<Session> {
   if (!todo) throw new HttpError(404, 'todo not found');
   if (!db().prepare('DELETE FROM todos WHERE id = ?').run(id).changes) throw new HttpError(404, 'todo not found');
   try {
-    return await startSession({ name: todo.title, cwd: todo.project, prompt: promptOf(todo), todoId: todo.id });
+    return await startSession({ name: todo.title, cwd: todo.project, prompt: promptOf(todo), todoId: todo.id, pos: todo.pos });
   } catch (err) {
     insert(todo);
     throw err;
