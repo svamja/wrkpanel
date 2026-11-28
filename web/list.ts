@@ -24,10 +24,29 @@ function statusBadge(st: Status | null): HTMLElement {
     'span',
     { class: `state state-${st.state}`, title: `${tip}, for ${uptime(st.since)}`, 'aria-label': statusLabel(st) },
     h('span', { class: 'dot' }),
-    // "working" and "waiting" read from the dot alone (the label stays in the tooltip)
+    // "working" and "waiting" read from the dot alone (the label and how long stay in the tooltip)
     st.state === 'needs' ? statusLabel(st) : null,
-    st.state === 'working' ? null : h('span', { class: 'state-for' }, uptime(st.since)),
   );
+}
+
+const SVG = 'http://www.w3.org/2000/svg';
+
+/** How many terminals have the session open (wrkpanel tabs and real terminals alike): a terminal icon and ×n. */
+function attachedBadge(n: number): HTMLElement {
+  const svg = document.createElementNS(SVG, 'svg');
+  for (const [k, v] of Object.entries({ viewBox: '0 0 16 16', width: '13', height: '13', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) {
+    svg.setAttribute(k, v);
+  }
+  for (const [tag, attrs] of [
+    ['rect', { x: '1.5', y: '2.5', width: '13', height: '11', rx: '2' }],
+    ['path', { d: 'M4.5 6.5 6.5 8l-2 1.5M8.5 10h3' }],
+  ] as const) {
+    const el = document.createElementNS(SVG, tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    svg.append(el);
+  }
+  const label = `Open in ${n} terminal${n === 1 ? '' : 's'} (wrkpanel tabs count)`;
+  return h('span', { class: 'attached', title: label, 'aria-label': label }, svg, `×${n}`);
 }
 
 /** One card in a project's grid. Sessions and todos share one order (pos): new cards go last, started todos first, drag and drop moves any. */
@@ -137,7 +156,7 @@ function card(s: Session, home: string, project: Project | null, act: Actions): 
       statusBadge(s.status),
       h('span', {}, `up ${uptime(s.created)}`),
       s.todoType ? h('span', { class: 'type-tag', title: `Todo type: ${s.todoType}` }, s.todoType) : null,
-      s.attached > 0 ? h('span', { class: 'badge' }, 'open elsewhere') : null,
+      s.attached > 0 ? attachedBadge(s.attached) : null,
       s.artifacts.length
         ? h(
             'button',
@@ -533,7 +552,7 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
       const key = JSON.stringify([
         projects.map((p) => p.path),
         todos.map((t) => [t.id, t.project, t.title, t.text, t.pos, t.typeName]),
-        sessions.map((s) => [s.id, s.uid, s.pos, s.name, s.cwd, s.todo, s.todoType, s.attached > 0, uptime(s.created), s.status?.state, s.status?.detail, s.status && uptime(s.status.since), s.artifacts.map((a) => [a.url, a.title])]),
+        sessions.map((s) => [s.id, s.uid, s.pos, s.name, s.cwd, s.todo, s.todoType, s.attached, uptime(s.created), s.status?.state, s.status?.detail, s.status && uptime(s.status.since), s.artifacts.map((a) => [a.url, a.title])]),
         links.map((a) => [a.url, a.title, a.cwds, uptime(a.last)]),
         ended && [ended.total, ended.sessions.map((s) => [s.uid, s.name, s.endReason, uptime(s.ended), s.artifacts.map((a) => [a.url, a.title]), s.conversations.length])],
       ]);
