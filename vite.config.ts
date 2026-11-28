@@ -1,7 +1,9 @@
 import { defineConfig } from 'vite';
 
-// Dev: Vite serves the page on :5173 and proxies API + WebSocket to the wrkpanel server on :7777.
+// Dev: Vite serves the page on :5173 and proxies API + WebSocket to the wrkpanel server on :7777 (or $WRKPANEL_PORT).
 // Host/Origin are passed through unchanged; the server allow-lists localhost:5173 outside production.
+const server = `127.0.0.1:${process.env.WRKPANEL_PORT ?? 7777}`;
+
 export default defineConfig({
   root: 'web',
   // es2022: with the default es2020 target, esbuild lowers xterm.js 6's `r ||= {}` into broken code
@@ -13,8 +15,8 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     proxy: {
-      '/api': { target: 'http://127.0.0.1:7777' },
-      '/ws': { target: 'ws://127.0.0.1:7777', ws: true },
+      '/api': { target: `http://${server}` },
+      '/ws': { target: `ws://${server}`, ws: true },
     },
   },
 });

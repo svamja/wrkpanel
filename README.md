@@ -34,7 +34,8 @@ Other scripts:
 | `npm run serve` | Start the built server without opening a browser |
 | `npm run typecheck` | Typecheck server and page |
 
-Set `WRKPANEL_PORT` to use a different port.
+Set `WRKPANEL_PORT` to use a different port. `WRKPANEL_SOCKET` picks a different tmux socket, for running a
+test server next to your real one without touching its sessions.
 
 ## Using it
 
@@ -53,12 +54,40 @@ Set `WRKPANEL_PORT` to use a different port.
   window (Chrome: ⋮ → Cast, save and share → Install page as app) frees most of them.
 - tmux has no prefix key on the wrkpanel socket, so Ctrl+B and friends go straight to Claude.
 
+### Status badges
+
+Each card shows what its session is doing, and for how long:
+
+| Badge | Means |
+| --- | --- |
+| **working** | Claude is busy |
+| **waiting for you** | Claude finished its turn, or the session just started |
+| **needs approval** / **has a question** | A permission prompt (hover for the tool) or a question is open |
+| **no status** | Started before badges existed; new sessions report status |
+
+wrkpanel starts Claude with `claude --settings claude-hooks.json`. Those hooks post each event to
+`/api/hooks` with curl, and only for sessions wrkpanel starts. `~/.claude/settings.json` is never touched.
+The state is stored as tmux options, so it survives a wrkpanel restart.
+
+Two moments fire no hook, so the server fills them in each time the list refreshes:
+
+- **Esc interrupts a turn.** It sees the interrupt in Claude's transcript, or, when Esc came before any
+  reply text, the missing `esc to interrupt` footer on screen for 3 s.
+- **You approve a tool.** It sees `esc to interrupt` come back on screen, so the card says "working" while
+  the tool runs.
+
+Both use Claude Code's internal transcript format and screen text. If a Claude update changes those, the
+fallbacks stop working and a badge can stay on "working" after an Esc until your next prompt.
+
 ## Security
 
 - Binds `127.0.0.1` only.
 - Every request must carry `Host: localhost:7777` (or `127.0.0.1:7777`), which blocks DNS rebinding.
 - A request with an `Origin` header must come from that same origin, and WebSocket upgrades and
   POST/DELETE must send one. Other websites open in your browser can't read sessions or type into them.
+- `POST /api/hooks` is the one mutating request allowed without `Origin`, because curl sends none. A browser
+  always sends `Origin` on a cross-site POST, so other websites still can't reach it. A local process could
+  set a wrong badge there, but it could also run tmux directly.
 - tmux is always run with `execFile` and argument arrays. Session ids must match `^wp-[a-z0-9-]{1,40}$`, and the
   folder must exist.
 
@@ -71,6 +100,7 @@ server/
   index.ts     HTTP + WebSocket routes, Origin/Host checks, static page, startup
   tmux.ts      list / create / kill sessions, binary lookup, folder suggestions
   attach.ts    node-pty <-> WebSocket bridge
+  status.ts    status badges: hook events -> state, interrupt / approval detection
   config.ts    port, socket name, paths
 web/
   main.ts      router: "/" list, "/s/:id" terminal
@@ -78,6 +108,7 @@ web/
   term.ts      xterm.js view, Back / Terminate bar, reconnect
   api.ts       fetch helpers
 tmux.conf      config for the wrkpanel tmux socket only
+claude-hooks.json  Claude Code hooks passed to each session with --settings
 scripts/
   fix-node-pty.mjs  postinstall: restores node-pty's spawn-helper execute bit
 ```

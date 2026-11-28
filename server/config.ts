@@ -15,8 +15,11 @@ function findRoot(): string {
 export const ROOT = findRoot();
 export const PORT = Number(process.env.WRKPANEL_PORT ?? 7777);
 export const HOST = '127.0.0.1';
-export const SOCKET = 'wrkpanel';
+/** tmux socket name. Override only for testing, so a test server never touches your real sessions. */
+export const SOCKET = process.env.WRKPANEL_SOCKET || 'wrkpanel';
 export const TMUX_CONF = join(ROOT, 'tmux.conf');
+/** Claude Code hooks passed to every session with `claude --settings`; they report status to /api/hooks. */
+export const HOOKS_FILE = join(ROOT, 'claude-hooks.json');
 export const WEB_DIR = join(ROOT, 'dist', 'web');
 /** `--dev`: Vite serves the page on :5173 (allowed as an origin); the server serves no static files. */
 export const DEV = process.argv.includes('--dev');
@@ -25,3 +28,6 @@ export const DEV_PORT = 5173;
 /** Session ids are always `wp-` + slug. Anything else from the browser is rejected. */
 export const ID_RE = /^wp-[a-z0-9-]{1,40}$/;
 export const ENV_ID = 'WRKPANEL_ID';
+/** Base URL the hooks post to, set in each session's environment. */
+export const ENV_URL = 'WRKPANEL_URL';
+export const SELF_URL = `http://${HOST}:${PORT}`;

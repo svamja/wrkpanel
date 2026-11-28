@@ -6,13 +6,17 @@ import websocket from '@fastify/websocket';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import { bridge, killAllAttach } from './attach.js';
 import { DEV, DEV_PORT, HOST, ID_RE, PORT, WEB_DIR } from './config.js';
+import { checkInterrupts, forget, handleHook } from './status.js';
 import { HttpError, createSession, init, killSession, listSessions, recentFolders, type CreateInput } from './tmux.js';
 
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? 'warn' } });
 
 // ---------- safety without login ----------
 // Bound to 127.0.0.1 only. Host must be ours (blocks DNS rebinding). Origin, when sent, must be ours
-// (blocks other websites in your browser). WebSocket upgrades and mutating requests must send Origin.
+// (blocks other websites in your browser). WebSocket upgrades and mutating requests must send Origin,
+// except POST /api/hooks: Claude's hooks post with curl, which sends none. A browser always sends Origin
+// on a cross-site POST, so other websites still can't reach it. The worst a local process can do there
+// is set a wrong badge, and it could run tmux directly anyway.
 
 const allowedHosts = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
 if (DEV) {
@@ -36,7 +40,8 @@ app.addHook('onRequest', async (req: FastifyRequest, reply: FastifyReply) => {
   const origin = req.headers.origin;
   const isUpgrade = req.headers.upgrade?.toLowerCase() === 'websocket';
   const mutating = req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS';
-  if (origin !== undefined ? !originOk(origin) : isUpgrade || mutating) {
+  const hook = req.method === 'POST' && req.routeOptions.url === '/api/hooks';
+  if (origin !== undefined ? !originOk(origin) : isUpgrade || (mutating && !hook)) {
     return reply.code(403).send({ error: 'forbidden origin' });
   }
 });
@@ -52,11 +57,19 @@ app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
 
 await app.register(websocket, { options: { maxPayload: 1024 * 1024 } });
 
-app.get('/api/sessions', async () => ({ home: homedir(), sessions: await listSessions() }));
+app.get('/api/sessions', async () => ({ home: homedir(), sessions: await checkInterrupts(await listSessions()) }));
 
 app.post('/api/sessions', async (req, reply) => {
   const session = await createSession((req.body ?? {}) as CreateInput);
+  forget(session.id); // an id can be reused after its old session ended
   return reply.code(201).send(session);
+});
+
+// Claude Code hooks (claude-hooks.json) post their JSON input here. PostToolUse input includes the
+// tool's output, which can be large, hence the body limit.
+app.post<{ Querystring: { id?: string } }>('/api/hooks', { bodyLimit: 64 * 1024 * 1024 }, async (req, reply) => {
+  await handleHook(req.query.id ?? '', req.body);
+  return reply.code(204).send();
 });
 
 app.delete<{ Params: { id: string } }>('/api/sessions/:id', async (req, reply) => {

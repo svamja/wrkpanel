@@ -4,6 +4,16 @@ export interface Session {
   cwd: string;
   created: number;
   attached: number;
+  /** null: no hook has reported (session started before status badges). */
+  status: Status | null;
+}
+
+export interface Status {
+  state: 'working' | 'waiting' | 'needs';
+  /** For "needs": "question", or the tool waiting for approval. */
+  detail: string;
+  /** Unix ms when this state began. */
+  since: number;
 }
 
 async function call<T>(method: string, url: string, body?: unknown): Promise<T> {

@@ -1,8 +1,9 @@
-import { api, h, tildify, type Session } from './api';
+import { api, h, tildify, type Session, type Status } from './api';
 import { navigate, type Cleanup } from './main';
 
 const REFRESH_MS = 2000;
 
+/** "4s", "3m", "2h 5m", "1d 3h": time since a Unix-ms timestamp. */
 function uptime(created: number): string {
   const s = Math.max(0, Math.floor((Date.now() - created) / 1000));
   const d = Math.floor(s / 86400);
@@ -14,6 +15,27 @@ function uptime(created: number): string {
   return `${s}s`;
 }
 
+function statusLabel(st: Status): string {
+  if (st.state === 'working') return 'working';
+  if (st.state === 'waiting') return 'waiting for you';
+  return st.detail === 'question' ? 'has a question' : 'needs approval';
+}
+
+function statusBadge(st: Status | null): HTMLElement {
+  if (!st) {
+    return h('span', { class: 'state state-unknown', title: 'Started before status badges. New sessions report status.' }, 'no status');
+  }
+  const tip =
+    st.state === 'needs' && st.detail && st.detail !== 'question' ? `${st.detail} is waiting for approval` : statusLabel(st);
+  return h(
+    'span',
+    { class: `state state-${st.state}`, title: `${tip}, for ${uptime(st.since)}` },
+    h('span', { class: 'dot' }),
+    statusLabel(st),
+    st.state === 'working' ? null : h('span', { class: 'state-for' }, uptime(st.since)),
+  );
+}
+
 function card(s: Session, home: string): HTMLElement {
   return h(
     'a',
@@ -23,6 +45,7 @@ function card(s: Session, home: string): HTMLElement {
     h(
       'div',
       { class: 'card-meta' },
+      statusBadge(s.status),
       h('span', {}, `up ${uptime(s.created)}`),
       s.attached > 0 ? h('span', { class: 'badge' }, 'open elsewhere') : null,
     ),
@@ -62,7 +85,9 @@ export function listView(root: HTMLElement): Cleanup {
       status.textContent = '';
       status.className = 'status';
       // Re-render only when something visible changed (keeps hover/focus stable), but uptime ticks.
-      const key = JSON.stringify(sessions.map((s) => [s.id, s.name, s.cwd, s.attached > 0, uptime(s.created)]));
+      const key = JSON.stringify(
+        sessions.map((s) => [s.id, s.name, s.cwd, s.attached > 0, uptime(s.created), s.status?.state, s.status?.detail, s.status && uptime(s.status.since)]),
+      );
       if (key !== lastKey) {
         lastKey = key;
         grid.replaceChildren(

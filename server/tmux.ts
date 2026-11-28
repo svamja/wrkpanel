@@ -3,7 +3,7 @@ import { accessSync, constants, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { ENV_ID, ID_RE, SOCKET, TMUX_CONF } from './config.js';
+import { ENV_ID, ENV_URL, HOOKS_FILE, ID_RE, SELF_URL, SOCKET, TMUX_CONF } from './config.js';
 
 const pexec = promisify(execFile);
 
@@ -21,6 +21,20 @@ export interface Session {
   created: number;
   /** Number of attached tmux clients (browser views or real terminals). */
   attached: number;
+  /** null = no hook has reported yet (a session started before status badges existed). */
+  status: Status | null;
+}
+
+export type StatusState = 'working' | 'waiting' | 'needs';
+
+export interface Status {
+  state: StatusState;
+  /** For "needs": "question", or the tool waiting for approval ("Bash", "Write", …). */
+  detail: string;
+  /** Unix ms when this state began. */
+  since: number;
+  /** Claude's transcript (.jsonl), used to spot an Esc interrupt, which fires no hook. */
+  transcript: string;
 }
 
 // ---------- binaries ----------
@@ -124,7 +138,8 @@ export async function listSessions(): Promise<Session[]> {
     out = await tmux([
       'list-sessions',
       '-F',
-      '#{session_name}\t#{@wp_name}\t#{@wp_cwd}\t#{session_created}\t#{session_attached}',
+      '#{session_name}\t#{@wp_name}\t#{@wp_cwd}\t#{session_created}\t#{session_attached}' +
+        '\t#{@wp_state}\t#{@wp_detail}\t#{@wp_since}\t#{@wp_transcript}',
     ]);
   } catch (err) {
     if (isNoServer(err)) return [];
@@ -134,11 +149,49 @@ export async function listSessions(): Promise<Session[]> {
     .split('\n')
     .filter(Boolean)
     .map((line) => {
-      const [id, name, cwd, created, attached] = line.split('\t');
-      return { id, name: name || id, cwd, created: Number(created) * 1000, attached: Number(attached) || 0 };
+      const [id, name, cwd, created, attached, state, detail, since, transcript] = line.split('\t');
+      return {
+        id,
+        name: name || id,
+        cwd,
+        created: Number(created) * 1000,
+        attached: Number(attached) || 0,
+        status: parseStatus(state, detail, since, transcript),
+      };
     })
     .filter((s) => ID_RE.test(s.id))
     .sort((a, b) => b.created - a.created);
+}
+
+function parseStatus(state = '', detail = '', since = '', transcript = ''): Status | null {
+  if (state !== 'working' && state !== 'waiting' && state !== 'needs') return null;
+  return { state, detail, since: Number(since) || 0, transcript };
+}
+
+export async function getStatus(id: string): Promise<Status | null> {
+  assertId(id);
+  const out = await tmux(['display-message', '-p', '-t', `=${id}:`, '#{@wp_state}\t#{@wp_detail}\t#{@wp_since}\t#{@wp_transcript}']);
+  return parseStatus(...out.replace(/\n$/, '').split('\t'));
+}
+
+/** Store a status as tmux user options. Throws if the session is gone. */
+export async function setStatus(id: string, st: Status): Promise<void> {
+  assertId(id);
+  const t = `=${id}:`;
+  // Separate calls, like createSession: a value ending in ";" would split a chained tmux command.
+  await Promise.all([
+    tmux(['set-option', '-t', t, '--', '@wp_state', st.state]),
+    tmux(['set-option', '-t', t, '--', '@wp_detail', st.detail]),
+    tmux(['set-option', '-t', t, '--', '@wp_since', String(st.since)]),
+    tmux(['set-option', '-t', t, '--', '@wp_transcript', st.transcript]),
+  ]);
+}
+
+/** The last `lines` non-empty lines of the session's visible screen (Claude's input box and footer). */
+export async function screenTail(id: string, lines: number): Promise<string> {
+  assertId(id);
+  const out = await tmux(['capture-pane', '-p', '-t', `=${id}:`]);
+  return out.split('\n').filter((l) => l.trim()).slice(-lines).join('\n');
 }
 
 export async function sessionExists(id: string): Promise<boolean> {
@@ -196,14 +249,22 @@ export async function createSession(input: CreateInput): Promise<Session> {
   for (let n = 2; taken.has(id); n++) id = `wp-${slug}-${n}`;
   assertId(id);
 
-  const cmd = [claudeBin, ...(input.continue === true ? ['--continue'] : [])];
+  // --settings adds the status hooks to this session only; ~/.claude/settings.json is never touched.
+  const cmd = [claudeBin, '--settings', HOOKS_FILE, ...(input.continue === true ? ['--continue'] : [])];
   // Multiple command args => tmux execs claude directly, no shell in between.
-  await tmux(['new-session', '-d', '-s', id, '-c', cwd, '-x', '200', '-y', '50', '-e', `${ENV_ID}=${id}`, '--', ...cmd]);
+  await tmux([
+    'new-session', '-d', '-s', id, '-c', cwd, '-x', '200', '-y', '50',
+    '-e', `${ENV_ID}=${id}`, '-e', `${ENV_URL}=${SELF_URL}`,
+    '--', ...cmd,
+  ]);
   // set-option takes a pane target: `=id:` = exact session match. `--` so a name starting with "-" is not a flag.
   await tmux(['set-option', '-t', `=${id}:`, '--', '@wp_name', name]);
   await tmux(['set-option', '-t', `=${id}:`, '--', '@wp_cwd', cwd]);
+  // Claude starts at a prompt (or the folder-trust question): it's your turn until a hook says otherwise.
+  const status: Status = { state: 'waiting', detail: '', since: Date.now(), transcript: '' };
+  await setStatus(id, status);
 
-  return { id, name, cwd, created: Date.now(), attached: 0 };
+  return { id, name, cwd, created: Date.now(), attached: 0, status };
 }
 
 export async function killSession(id: string): Promise<void> {

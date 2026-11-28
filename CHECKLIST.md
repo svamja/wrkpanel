@@ -59,6 +59,19 @@ Names used throughout (renamed from the plan's `cc-web` / `ccweb` / `CCWEB_ID`):
     esbuild rewrites xterm.js 6's `r ||= {}` into `void 0 || (i = {})`, a ReferenceError thrown on tmux's first
     DECRQM query, so nothing is ever drawn while input still works. `vite.config.ts` sets `target: 'es2022'`.
     Restart the server after a rebuild: `@fastify/static` registers file routes at startup.
+17. **Hook order (milestone 5, tested on Claude Code 2.1.332).** `PreToolUse` fires *before* the permission
+    prompt, then `PermissionRequest`, then `Notification` `permission_prompt` about 6 s later. So
+    `PreToolUse` is useless as a "working" signal; `PermissionRequest` → needs, `PostToolUse` → working.
+    `AskUserQuestion` also goes through `PermissionRequest`. `SubagentStop` fires after the main `Stop` (a
+    background helper), so it's ignored. Hooks are synchronous, so events reach the server in order.
+18. **No hook for Esc or for approving a tool.** Esc mid-reply, mid-tool, or at a prompt writes
+    `[Request interrupted by user…]` to the transcript; Esc before the first reply text writes nothing and
+    Claude puts the prompt back in the input box. Approving fires nothing until the tool finishes. Both are
+    read from the screen: the footer shows `esc to interrupt` exactly while Claude works (not during a
+    permission dialog). The "no footer → waiting" rule only switches on per session after the text has
+    been seen once, so a reworded footer loses the fallback instead of flipping busy sessions.
+19. **Hooks POST without Origin.** `/api/hooks` is exempt from the "mutating requests must send Origin"
+    rule; Host is still checked, and a present Origin must still be ours.
 
 ## Checklist
 
@@ -88,7 +101,7 @@ session). The **needs a browser check** items can only be confirmed by hand in a
 - [x] Protocol: `{t:"in"}`, `{t:"resize"}` in; binary output, `{t:"ended"}` / `{t:"detached"}` out
 - [x] WebSocket close kills only that attach client: session keeps running, client count back to 0
 - [x] Reattach repaints the screen; server shutdown detaches all views
-- [ ] **Needs a browser check:** typing, colours, resize, Shift+Enter newline, wheel scroll, Option+drag select, copy
+- [x] **Browser check passed:** typing, colours, resize, Shift+Enter newline, wheel scroll, Option+drag select, copy
 
 ### 3. List and session views
 - [x] Fastify on `127.0.0.1:7777`, static `dist/web`, SPA fallback for `/s/:id`
@@ -96,7 +109,7 @@ session). The **needs a browser check** items can only be confirmed by hand in a
 - [x] Router `/` and `/s/:id`; cards (name, folder, uptime, "open elsewhere"), 2 s refresh
 - [x] New session dialog (folder with suggestions, name defaults to folder name, continue checkbox)
 - [x] Terminal view: xterm + fit + web-links + clipboard; Back and Terminate (with confirm)
-- [ ] **Needs a browser check:** list → open → Back → reopen → Terminate, plus New session
+- [x] **Browser check passed:** list → open → Back → reopen → Terminate, plus New session
 
 ### 4. Hardening
 - [x] Host + Origin allow-list on every request and the WS upgrade (13 curl cases pass)
@@ -107,11 +120,18 @@ session). The **needs a browser check** items can only be confirmed by hand in a
 - [x] Dev mode: Vite on :5173 proxies API + WS (tested)
 - [x] README
 
-### 5. Later: status badges — 0.5 day
-- [ ] `hooks.json`: `UserPromptSubmit` → working; `Notification`, `Stop` → waiting; each runs
-      `curl -s -X POST "localhost:7777/api/hooks?id=$WRKPANEL_ID&state=…"`
-- [ ] Launch sessions with `claude --settings <abs path to hooks.json>`
-- [ ] `POST /api/hooks` stores state in memory; cards show "working" / "waiting for you"
+### 5. Status badges
+- [x] `claude-hooks.json`: one curl command posts each hook's JSON input to
+      `$WRKPANEL_URL/api/hooks?id=$WRKPANEL_ID`; the server maps events to states (see notes 17–19)
+- [x] Sessions launch with `claude --settings <abs path to claude-hooks.json>` and get `WRKPANEL_URL`
+- [x] `POST /api/hooks`; state kept as tmux options (`@wp_state`, `@wp_detail`, `@wp_since`,
+      `@wp_transcript`), so it survives a restart; an in-memory cache skips no-op writes
+- [x] Cards show working / waiting for you / needs approval / has a question / no status, with duration
+- [x] Esc interrupts: transcript marker, plus a screen-footer fallback for Esc before the first reply text
+- [x] Approved tool shows "working" while it runs (screen footer)
+- [x] Tested headless on a separate socket and port against real Claude 2.1.332 sessions: permission
+      approve, question + Esc, Esc before the reply, 12 s tool run, origin rules
+- [x] **Browser check passed:** how the badges look on the cards
 
 ### Out of scope for the MVP
 - Sessions started from a plain terminal (shell alias that uses the wrkpanel socket)

@@ -1,0 +1,117 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -s -m 2 -o /dev/null -H 'content-type: application/json' --data-binary @- \"$WRKPANEL_URL/api/hooks?id=$WRKPANEL_ID\" || true",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -s -m 2 -o /dev/null -H 'content-type: application/json' --data-binary @- \"$WRKPANEL_URL/api/hooks?id=$WRKPANEL_ID\" || true",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -s -m 2 -o /dev/null -H 'content-type: application/json' --data-binary @- \"$WRKPANEL_URL/api/hooks?id=$WRKPANEL_ID\" || true",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -s -m 2 -o /dev/null -H 'content-type: application/json' --data-binary @- \"$WRKPANEL_URL/api/hooks?id=$WRKPANEL_ID\" || true",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -s -m 2 -o /dev/null -H 'content-type: application/json' --data-binary @- \"$WRKPANEL_URL/api/hooks?id=$WRKPANEL_ID\" || true",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -s -m 2 -o /dev/null -H 'content-type: application/json' --data-binary @- \"$WRKPANEL_URL/api/hooks?id=$WRKPANEL_ID\" || true",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Elicitation": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -s -m 2 -o /dev/null -H 'content-type: application/json' --data-binary @- \"$WRKPANEL_URL/api/hooks?id=$WRKPANEL_ID\" || true",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "ElicitationResult": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -s -m 2 -o /dev/null -H 'content-type: application/json' --data-binary @- \"$WRKPANEL_URL/api/hooks?id=$WRKPANEL_ID\" || true",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -s -m 2 -o /dev/null -H 'content-type: application/json' --data-binary @- \"$WRKPANEL_URL/api/hooks?id=$WRKPANEL_ID\" || true",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -s -m 2 -o /dev/null -H 'content-type: application/json' --data-binary @- \"$WRKPANEL_URL/api/hooks?id=$WRKPANEL_ID\" || true",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
