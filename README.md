@@ -5,7 +5,11 @@ see at a glance which ones are working, waiting for you or asking for approval, 
 a full terminal in a browser tab. Sessions run in tmux, so closing the tab or restarting wrkpanel never
 stops Claude.
 
-<!-- TODO: screenshot of the list and a terminal view: ![wrkpanel](docs/screenshot.png) -->
+<img width="1111" height="619" alt="image" src="https://github.com/user-attachments/assets/73cc442b-96d7-4214-8c87-c59573557ef0" />
+
+
+<img width="1703" height="843" alt="image" src="https://github.com/user-attachments/assets/92972322-8038-4848-970f-8957b59226f0" />
+
 
 ```sh
 git clone https://github.com/svamja/wrkpanel && cd wrkpanel
