@@ -115,10 +115,12 @@ app.get<{ Params: { id: string } }>('/api/sessions/:id/artifacts', async (req) =
   return { artifacts: artifactsOf(s.uid) };
 });
 
-// Ended sessions (newest first), optionally only those in one project's folder. No page uses it yet.
+// Ended sessions (newest first), optionally only those belonging to one project; the project page's
+// "Ended" list. `total` counts all of them, past the limit too.
 app.get<{ Querystring: { project?: string; limit?: string } }>('/api/history', async (req) => {
   const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 500);
-  return { sessions: listEnded(req.query.project || undefined, limit) };
+  const { sessions, total } = listEnded(req.query.project || undefined, limit);
+  return { sessions: sessions.map((s) => ({ ...s, artifacts: artifactsOf(s.uid) })), total };
 });
 
 app.post('/api/sessions', async (req, reply) => {

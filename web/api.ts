@@ -47,6 +47,28 @@ export interface Todo {
   pos: number;
 }
 
+/** A session whose tmux session is gone; its record is kept (the project page's "Ended" list). */
+export interface EndedSession {
+  uid: string;
+  /** The tmux id it ran under; a new session may reuse it. */
+  tmuxId: string;
+  name: string;
+  cwd: string;
+  origin: 'manual' | 'todo';
+  /** The first message, for a session started from a todo. */
+  prompt: string | null;
+  /** Unix ms */
+  created: number;
+  ended: number;
+  /** terminated: Terminate in wrkpanel; exited: Claude quit; gone: killed outside wrkpanel. */
+  endReason: 'terminated' | 'exited' | 'gone';
+  /** Claude's SessionEnd reason, for "exited". */
+  endDetail: string | null;
+  /** Claude conversations it ran (one more per /clear). */
+  conversations: { claudeSessionId: string; started: number }[];
+  artifacts: Artifact[];
+}
+
 export interface Status {
   state: 'working' | 'waiting' | 'needs';
   /** For "needs": "question", or the tool waiting for approval. */
@@ -76,6 +98,9 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
 export const api = {
   sessions: () =>
     call<{ home: string; projects: Project[]; sessions: Session[]; todos: Todo[]; artifacts: Artifact[] }>('GET', '/api/sessions'),
+  /** Ended sessions of one project, latest first; `total` counts past the limit. */
+  history: (project: string, limit: number) =>
+    call<{ sessions: EndedSession[]; total: number }>('GET', `/api/history?project=${encodeURIComponent(project)}&limit=${limit}`),
   sessionArtifacts: (id: string) =>
     call<{ artifacts: Artifact[] }>('GET', `/api/sessions/${encodeURIComponent(id)}/artifacts`),
   create: (name: string, cwd: string, cont: boolean) =>
@@ -98,7 +123,12 @@ export const api = {
 
 /** "4s", "3m", "2h 5m", "1d 3h": time since a Unix-ms timestamp. */
 export function uptime(created: number): string {
-  const s = Math.max(0, Math.floor((Date.now() - created) / 1000));
+  return duration(Date.now() - created);
+}
+
+/** "4s", "3m", "2h 5m", "1d 3h": a length of time in ms. */
+export function duration(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
   const d = Math.floor(s / 86400);
   const hr = Math.floor((s % 86400) / 3600);
   const m = Math.floor((s % 3600) / 60);

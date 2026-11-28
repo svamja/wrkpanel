@@ -174,8 +174,11 @@ export function todoDialog(onSaved: () => void): {
   };
 }
 
-/** Read-only: the todo a session was started from (ⓘ on its card and in the terminal bar). */
-export function todoInfoDialog(): { el: HTMLDialogElement; open: (sessionId: string) => void } {
+/**
+ * Read-only: the todo a session was started from (ⓘ on its card and in the terminal bar, and on an
+ * ended session's row). `open` fetches it for a live session; `show` takes an ended session's prompt.
+ */
+export function todoInfoDialog(): { el: HTMLDialogElement; open: (sessionId: string) => void; show: (prompt: string) => void } {
   const title = h('h2', {});
   const body = h('div', { class: 'todo-info' });
   const close = h('button', { type: 'button', class: 'primary', onclick: () => el.close() }, 'Close');
@@ -184,6 +187,11 @@ export function todoInfoDialog(): { el: HTMLDialogElement; open: (sessionId: str
     { class: 'dialog' },
     h('div', { class: 'form' }, h('div', { class: 'todo-info-label' }, 'Started from todo'), title, body, h('div', { class: 'form-actions' }, close)),
   );
+  function fill(t: { title: string; text: string }): void {
+    title.textContent = t.title;
+    body.textContent = t.text || 'No note.';
+    body.className = t.text ? 'todo-info' : 'todo-info empty-note';
+  }
   // Fetched on open: the note can be long, so it stays out of the 2 s list refresh.
   let seq = 0;
   return {
@@ -198,10 +206,7 @@ export function todoInfoDialog(): { el: HTMLDialogElement; open: (sessionId: str
       api
         .sessionTodo(sessionId)
         .then((t) => {
-          if (n !== seq) return;
-          title.textContent = t.title;
-          body.textContent = t.text || 'No note.';
-          if (!t.text) body.className = 'todo-info empty-note';
+          if (n === seq) fill(t);
         })
         .catch((err) => {
           if (n !== seq) return;
@@ -209,6 +214,14 @@ export function todoInfoDialog(): { el: HTMLDialogElement; open: (sessionId: str
           body.textContent = (err as Error).message;
           body.className = 'todo-info form-error';
         });
+    },
+    show(prompt: string) {
+      ++seq; // a fetch still running for an earlier open() must not overwrite this
+      // The server builds the prompt as "<title>\n\n<note>"; a title has no newline.
+      const cut = prompt.indexOf('\n\n');
+      fill(cut < 0 ? { title: prompt, text: '' } : { title: prompt.slice(0, cut), text: prompt.slice(cut + 2) });
+      el.showModal();
+      close.focus();
     },
   };
 }

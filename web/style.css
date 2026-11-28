@@ -223,6 +223,49 @@ button:disabled { opacity: 0.5; cursor: default; }
 .artifact-dialog-body .empty-note { padding: 0 14px; }
 .empty-note { color: var(--muted); }
 
+/* ---------- project page ---------- */
+/* On the list, a project's name links to its page; the arrow says so. */
+.project-link { color: inherit; text-decoration: none; display: inline-flex; align-items: baseline; gap: 6px; }
+.project-arrow { color: var(--muted); font-weight: 400; font-size: 17px; line-height: 1; transition: transform 0.12s; }
+.project-link:hover { color: var(--accent); }
+.project-link:hover .project-arrow { color: var(--accent); transform: translateX(2px); }
+@media (prefers-reduced-motion: reduce) { .project-arrow { transition: none; } }
+.crumbs { margin-bottom: 8px; }
+.crumbs .back { margin-left: -12px; }
+.project-page .project-title h1 { font-size: 20px; margin: 0; white-space: nowrap; letter-spacing: -0.01em; }
+.project-page .project-head { margin-bottom: 4px; }
+.section-head { font-size: 13px; font-weight: 600; color: var(--muted); margin: 18px 0 8px; }
+.ended-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+.ended-list li { display: flex; align-items: center; gap: 12px; padding: 8px 14px; min-width: 0; }
+.ended-list li + li { border-top: 1px solid var(--line); }
+.ended-main { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+.ended-name { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ended-cwd {
+  font-family: Menlo, 'SF Mono', monospace;
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+  min-width: 0;
+}
+.ended-meta { display: flex; align-items: center; gap: 10px; flex: none; font-size: 12px; color: var(--muted); }
+.ended-meta .artifacts-chip { margin-left: 0; }
+.ended-when { font-variant-numeric: tabular-nums; }
+.end { border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; }
+.end-gone { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
+.ended-more { margin-top: 8px; font-size: 12px; color: var(--muted); }
+.ended .empty { padding: 14px 16px; border: 1px dashed var(--line); border-radius: 10px; font-size: 14px; }
+
 /* ---------- dialog ---------- */
 .dialog {
   border: 1px solid var(--line);
@@ -302,6 +345,11 @@ button:disabled { opacity: 0.5; cursor: default; }
 @media (max-width: 560px) {
   .bar-cwd { display: none; }
   .project-path { display: none; }
+  .project-head { flex-wrap: wrap; }
+  .project-actions { flex-wrap: wrap; }
+  .ended-list li { flex-wrap: wrap; row-gap: 4px; }
+  .ended-main { flex-basis: 100%; }
+  .ended-meta { flex-wrap: wrap; }
 }
 
 /* drag and drop: the card being dragged stays in the grid as a faded placeholder */

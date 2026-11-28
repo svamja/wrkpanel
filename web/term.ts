@@ -4,13 +4,14 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal } from '@xterm/xterm';
 import { api, h, tildify, type Artifact } from './api';
 import { artifactsDialog, renameDialog, todoInfoDialog } from './dialogs';
-import { navigate, type Cleanup } from './main';
+import { backPath, navigate, type Cleanup } from './main';
 
 const MAX_BACKOFF_MS = 5000;
 /** How often the Artifacts button re-reads the session's links (Claude may publish one any time). */
 const ARTIFACTS_MS = 5000;
 
 export function termView(root: HTMLElement, id: string): Cleanup {
+  const back = backPath(); // the list or project page this session was opened from
   const title = h('span', { class: 'bar-name' }, id);
   const where = h('span', { class: 'bar-cwd' });
   const state = h('span', { class: 'bar-state' }, 'connecting…');
@@ -62,7 +63,7 @@ export function termView(root: HTMLElement, id: string): Cleanup {
         terminate.disabled = true;
         try {
           await api.kill(id);
-          navigate('/');
+          navigate(back);
         } catch (err) {
           terminate.disabled = false;
           alert(`Terminate failed: ${(err as Error).message}`);
@@ -79,7 +80,7 @@ export function termView(root: HTMLElement, id: string): Cleanup {
       h(
         'header',
         { class: 'bar' },
-        h('a', { class: 'button', href: '/', 'data-nav': true, title: 'Back to the list (session keeps running)' }, '← Back'),
+        h('a', { class: 'button', href: back, 'data-nav': true, title: 'Back to the list (session keeps running)' }, '← Back'),
         h('div', { class: 'bar-title' }, title, renameBtn, infoBtn, where),
         state,
         artifactsBtn,
@@ -169,7 +170,7 @@ export function termView(root: HTMLElement, id: string): Cleanup {
     terminate.disabled = true;
     renameBtn.disabled = true;
     overlay.replaceChildren(
-      h('div', { class: 'overlay-box' }, h('p', {}, 'Session ended.'), h('a', { class: 'button primary', href: '/', 'data-nav': true }, 'Back to sessions')),
+      h('div', { class: 'overlay-box' }, h('p', {}, 'Session ended.'), h('a', { class: 'button primary', href: back, 'data-nav': true }, 'Back to sessions')),
     );
     overlay.hidden = false;
   }

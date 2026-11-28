@@ -44,6 +44,12 @@ its sessions or project list.
   under their project. The list is kept in `~/.config/wrkpanel/wrkpanel.db` (`WRKPANEL_DATA` moves it).
   **Remove** only drops it from wrkpanel; the folder and any running sessions are left alone, and those
   sessions show under **Other folders**.
+- **Project page**: click a project's name (the **›** next to it) for its own page: its cards (running
+  sessions and todos, in the same order as on the list), and the sessions that ended (latest 100, with how many there are in all). An ended row shows
+  how it ended (**terminated** in wrkpanel, **exited** when Claude quit, **gone** when killed outside
+  wrkpanel), when, how long it ran, its artifacts and, for a started todo, **ⓘ** with the todo. A session
+  opened from the project page goes **Back** to it. Ended sessions in a nested project show only on that
+  project's page, like running ones.
 - **+ New session** in a project: give it a name. Tick "continue last conversation" to start with
   `claude --continue`.
 - **+ Todo** in a project parks a session for later: a title and a note. It shows as a dashed card in the
@@ -75,7 +81,8 @@ its sessions or project list.
   (`s-<hex>`, tmux option `@wp_uid`), name, folder, how it started (todo prompt included), every Claude
   conversation it ran (one per `/clear`), and how it ended: `terminated`, `exited` (Claude quit, with its
   reason) or `gone` (killed outside wrkpanel). Sessions started before records existed are adopted on the
-  next list. No page shows ended sessions yet; `GET /api/history[?project=<path>]` returns them.
+  next list. The project page lists them; `GET /api/history[?project=<path>&limit=<n>]` returns them
+  (with `total`, and each one's artifacts).
 - **Data**: everything lives in one SQLite file, `~/.config/wrkpanel/wrkpanel.db` (Node's built-in
   `node:sqlite`). The first start imports the old `projects.json`, `todos.json` and `artifacts.json`; they
   are left in place and never read again.
@@ -143,8 +150,8 @@ server/
   status.ts    status badges: hook events -> state, interrupt / approval detection
   config.ts    port, socket name, paths
 web/
-  main.ts      router: "/" list, "/s/:id" terminal
-  list.ts      sessions grouped by project, cards
+  main.ts      router: "/" list, "/project?path=" project page, "/s/:id" terminal
+  list.ts      sessions grouped by project, cards; the project page (running, todos, ended)
   dialogs.ts   Add project / New session / Rename / Todo dialogs
   term.ts      xterm.js view, Back / Terminate bar, reconnect
   api.ts       fetch helpers

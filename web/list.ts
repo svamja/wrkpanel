@@ -1,8 +1,10 @@
-import { api, h, tildify, uptime, type Artifact, type Project, type Session, type Status, type Todo } from './api';
+import { api, duration, h, tildify, uptime, type Artifact, type EndedSession, type Project, type Session, type Status, type Todo } from './api';
 import { addProjectDialog, artifactList, artifactsDialog, newSessionDialog, renameDialog, todoDialog, todoInfoDialog } from './dialogs';
-import { navigate, type Cleanup } from './main';
+import { navigate, projectPath, type Cleanup } from './main';
 
 const REFRESH_MS = 2000;
+/** The project page lists this many ended sessions at most (latest first). */
+const ENDED_MAX = 100;
 
 function statusLabel(st: Status): string {
   if (st.state === 'working') return 'working';
@@ -96,7 +98,9 @@ interface Actions {
   editTodo: (p: Project, t: Todo) => void;
   removeTodo: (t: Todo) => void;
   startTodo: (t: Todo, button: HTMLButtonElement) => void;
-  artifacts: (s: Session) => void;
+  artifacts: (s: { name: string; artifacts: Artifact[] }) => void;
+  /** An ended session's first message (its todo). */
+  prompt: (s: EndedSession) => void;
   /** Whether a project's artifact list is expanded (kept across re-renders). */
   artifactsOpen: (p: Project) => boolean;
   setArtifactsOpen: (p: Project, open: boolean) => void;
@@ -172,8 +176,73 @@ function projectArtifacts(p: Project, artifacts: Artifact[], act: Actions): HTML
   return details;
 }
 
-function group(g: Group, home: string, act: Actions): HTMLElement {
+const END_LABEL: Record<EndedSession['endReason'], string> = { terminated: 'terminated', exited: 'exited', gone: 'gone' };
+
+function endTitle(s: EndedSession): string {
+  if (s.endReason === 'terminated') return 'Terminated in wrkpanel';
+  if (s.endReason === 'exited') return `Claude quit${s.endDetail ? ` (${s.endDetail})` : ''}`;
+  return 'Ended outside wrkpanel: its tmux session was killed or crashed';
+}
+
+/** One ended session: name, folder, how and when it ended, how long it ran, its artifacts. */
+function endedRow(s: EndedSession, home: string, project: Project, act: Actions): HTMLElement {
+  const showCwd = s.cwd !== project.path;
+  const convs = s.conversations.length;
+  return h(
+    'li',
+    {},
+    h(
+      'div',
+      { class: 'ended-main' },
+      h('span', { class: 'ended-name', title: s.name }, s.name),
+      s.prompt
+        ? h('button', { class: 'icon info', title: 'Started from a todo: show it', 'aria-label': `Show the todo ${s.name} was started from`, onclick: () => act.prompt(s) }, 'ⓘ')
+        : null,
+      showCwd ? h('span', { class: 'ended-cwd', title: s.cwd }, tildify(s.cwd, home)) : null,
+    ),
+    h(
+      'div',
+      { class: 'ended-meta' },
+      s.artifacts.length
+        ? h(
+            'button',
+            { class: 'artifacts-chip', title: s.artifacts.map((a) => a.title || a.url).join('\n'), onclick: () => act.artifacts(s) },
+            s.artifacts.length === 1 ? '1 artifact' : `${s.artifacts.length} artifacts`,
+          )
+        : null,
+      convs > 1 ? h('span', { title: 'Claude conversations it ran (a new one after each /clear)' }, `${convs} conversations`) : null,
+      h('span', { class: `end end-${s.endReason}`, title: endTitle(s) }, END_LABEL[s.endReason]),
+      h(
+        'span',
+        { class: 'ended-when', title: `Started ${new Date(s.created).toLocaleString()}\nEnded ${new Date(s.ended).toLocaleString()}` },
+        `${uptime(s.ended)} ago · ran ${duration(s.ended - s.created)}`,
+      ),
+    ),
+  );
+}
+
+/** The project page's list of ended sessions, latest first. */
+function endedSection(ended: { sessions: EndedSession[]; total: number }, home: string, p: Project, act: Actions): HTMLElement {
+  const { sessions, total } = ended;
+  return h(
+    'section',
+    { class: 'ended' },
+    h('h3', { class: 'section-head' }, `Ended · ${total}`),
+    sessions.length
+      ? h('ul', { class: 'ended-list' }, ...sessions.map((s) => endedRow(s, home, p, act)))
+      : h('div', { class: 'empty' }, 'No ended sessions yet. Sessions that are terminated or exit show here.'),
+    total > sessions.length ? h('div', { class: 'ended-more' }, `Showing the latest ${sessions.length} of ${total}.`) : null,
+  );
+}
+
+/**
+ * A project and what runs in it. On the list page (`ended` undefined) the name links to the project
+ * page; on the project page (`ended` given) the ended sessions follow the cards.
+ */
+function group(g: Group, home: string, act: Actions, ended?: { sessions: EndedSession[]; total: number }): HTMLElement {
   const p = g.project;
+  const page = ended !== undefined;
+  const running = g.cards.filter((c) => c.kind === 'session').length;
   const grid = h(
     'div',
     { class: 'grid' },
@@ -184,14 +253,25 @@ function group(g: Group, home: string, act: Actions): HTMLElement {
   act.sortable(grid);
   return h(
     'section',
-    { class: 'project' },
+    { class: page ? 'project project-page' : 'project' },
     h(
       'header',
       { class: 'project-head' },
       h(
         'div',
         { class: 'project-title' },
-        h('h2', {}, p ? p.name : 'Other folders'),
+        page || !p
+          ? h(page ? 'h1' : 'h2', {}, p ? p.name : 'Other folders')
+          : h(
+              'h2',
+              {},
+              h(
+                'a',
+                { class: 'project-link', href: projectPath(p.path), 'data-nav': true, title: 'Open the project: running and ended sessions' },
+                p.name,
+                h('span', { class: 'project-arrow', 'aria-hidden': 'true' }, '›'),
+              ),
+            ),
         p ? h('span', { class: 'project-path', title: p.path }, tildify(p.path, home)) : null,
       ),
       p
@@ -204,7 +284,10 @@ function group(g: Group, home: string, act: Actions): HTMLElement {
           )
         : null,
     ),
+    // Sessions and todos stay in one grid (one order, drag to rearrange); the heading counts both.
+    page ? h('h3', { class: 'section-head' }, `Running · ${running}${g.todos ? ` · Todos · ${g.todos}` : ''}`) : null,
     grid,
+    p && ended ? endedSection(ended, home, p, act) : null,
     p && g.artifacts.length ? projectArtifacts(p, g.artifacts, act) : null,
   );
 }
@@ -296,7 +379,11 @@ function makeSortable(grid: HTMLElement, drag: Drag, commit: (keys: string[] | n
   });
 }
 
-export function listView(root: HTMLElement): Cleanup {
+/**
+ * The list page (every project and its running sessions), or with `only` the project page: one
+ * project's running sessions and todos, and its last ENDED_MAX ended sessions.
+ */
+export function listView(root: HTMLElement, only?: string): Cleanup {
   document.title = 'wrkpanel';
   const groups = h('div', { class: 'groups' });
   const status = h('div', { class: 'status' });
@@ -328,6 +415,7 @@ export function listView(root: HTMLElement): Cleanup {
 
   const act: Actions = {
     artifacts: (s) => artifacts.open(`Artifacts in ${s.name}`, s.artifacts),
+    prompt: (s) => s.prompt && todoInfo.show(s.prompt),
     artifactsOpen: (p) => openArtifacts.has(p.path),
     setArtifactsOpen: (p, open) => void (open ? openArtifacts.add(p.path) : openArtifacts.delete(p.path)),
     sortable: (grid) => makeSortable(grid, drag, (keys, focus) => void commitOrder(keys, focus)),
@@ -363,8 +451,10 @@ export function listView(root: HTMLElement): Cleanup {
         await api.removeProject(p.path);
       } catch (err) {
         alert(`Remove failed: ${(err as Error).message}`);
+        return refreshNow();
       }
-      refreshNow();
+      if (only) navigate('/'); // its page has nothing left to show
+      else refreshNow();
     },
   };
 
@@ -372,12 +462,14 @@ export function listView(root: HTMLElement): Cleanup {
     h(
       'main',
       { class: 'list' },
-      h(
-        'header',
-        { class: 'list-head' },
-        h('h1', {}, 'wrkpanel'),
-        h('button', { class: 'primary', onclick: () => addProject.open() }, 'Add project'),
-      ),
+      only
+        ? h('nav', { class: 'list-head crumbs' }, h('a', { class: 'button quiet back', href: '/', 'data-nav': true }, '← All projects'))
+        : h(
+            'header',
+            { class: 'list-head' },
+            h('h1', {}, 'wrkpanel'),
+            h('button', { class: 'primary', onclick: () => addProject.open() }, 'Add project'),
+          ),
       status,
       groups,
     ),
@@ -402,7 +494,10 @@ export function listView(root: HTMLElement): Cleanup {
     }
     inflight = true;
     try {
-      const { home, projects, sessions, todos, artifacts: links } = await api.sessions();
+      const [{ home, projects, sessions, todos, artifacts: links }, ended] = await Promise.all([
+        api.sessions(),
+        only ? api.history(only, ENDED_MAX) : Promise.resolve(undefined),
+      ]);
       if (!alive) return;
       status.textContent = '';
       status.className = 'status';
@@ -412,16 +507,25 @@ export function listView(root: HTMLElement): Cleanup {
         todos.map((t) => [t.id, t.project, t.title, t.text, t.pos]),
         sessions.map((s) => [s.id, s.uid, s.pos, s.name, s.cwd, s.todo, s.attached > 0, uptime(s.created), s.status?.state, s.status?.detail, s.status && uptime(s.status.since), s.artifacts.map((a) => [a.url, a.title])]),
         links.map((a) => [a.url, a.title, a.cwds, uptime(a.last)]),
+        ended && [ended.total, ended.sessions.map((s) => [s.uid, s.name, s.endReason, uptime(s.ended), s.artifacts.map((a) => [a.url, a.title]), s.conversations.length])],
       ]);
       // Not mid-drag: that would drop the card being dragged. The drop refreshes again.
       if (key !== lastKey && !drag.card) {
         lastKey = key;
         const list = groupSessions(projects, sessions, todos, links);
-        groups.replaceChildren(
-          ...(list.length
-            ? list.map((g) => group(g, home, act))
-            : [h('div', { class: 'empty' }, 'No projects yet. Add a project folder, then start sessions in it.')]),
-        );
+        if (only) {
+          const g = list.find((x) => x.project?.path === only);
+          document.title = g ? `${g.project!.name} · wrkpanel` : 'wrkpanel';
+          groups.replaceChildren(
+            g ? group(g, home, act, ended) : h('div', { class: 'empty' }, `${tildify(only, home)} is not a wrkpanel project.`),
+          );
+        } else {
+          groups.replaceChildren(
+            ...(list.length
+              ? list.map((g) => group(g, home, act))
+              : [h('div', { class: 'empty' }, 'No projects yet. Add a project folder, then start sessions in it.')]),
+          );
+        }
         if (refocus) {
           const moved = [...groups.querySelectorAll<HTMLElement>('.card[data-key]')].find((c) => c.dataset.key === refocus);
           if (document.activeElement === document.body) moved?.querySelector<HTMLElement>('.card-link')?.focus();

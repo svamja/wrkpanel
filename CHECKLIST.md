@@ -215,7 +215,24 @@ session). The **needs a browser check** items can only be confirmed by hand in a
       `kill-session` → gone, reused id gets a new uid, todo start (prompt `/exit`) → origin todo + ref,
       failed start puts the todo back, restart keeps everything and imports nothing twice
 - [ ] Not done here (later steps): Supervisor tick (upkeep still runs on the page's poll), todos as parked
-      records, editable notes, history view, resume
+      records, editable notes, resume (the history view is the project page, section 10)
+
+### 10. Project page
+- [x] The project name on the list links to `/project?path=<folder>` (› next to it). The page shows the
+      project's cards (running sessions and todos in their one drag-and-drop order, headed
+      "Running · N · Todos · M") and its ended sessions below
+- [x] Ended: the latest 100 (`ENDED_MAX`), newest first, with "Showing the latest 100 of N" past that.
+      Each row: name, folder (when not the project's own), end reason (terminated / exited + Claude's
+      reason in the tooltip / gone), "ended … ago · ran …", artifacts chip, conversation count after a
+      `/clear`, ⓘ with the todo it was started from (from the record's prompt)
+- [x] `GET /api/history` returns `{sessions, total}` with artifacts per session. A project's ended
+      sessions skip those a deeper (nested) project holds, the same rule the list uses for live ones
+- [x] Back / Terminate in a terminal return to the page it was opened from (project page or list).
+      Remove on the project page goes back to the list. An unknown path says so
+- [x] Narrow screens: project header buttons wrap; an ended row's details drop below its name
+- [x] Tested headless (own socket/port/data dir, real Claude session) driving Chrome over CDP: arrow →
+      page, counts, 100 cap, nested exclusion, ⓘ, card → terminal → Back, Terminate → listed first under
+      Ended, ← All projects, browser Back, unknown project; 375 px dark without horizontal scroll
 
 ### Out of scope for the MVP
 - Sessions started from a plain terminal (shell alias that uses the wrkpanel socket)

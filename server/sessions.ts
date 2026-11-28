@@ -359,14 +359,24 @@ export interface EndedSession extends SessionRecord {
   conversations: Conversation[];
 }
 
-/** Ended sessions, latest first; with `project`, only those whose folder is in it. */
-export function listEnded(project?: string, limit = 100): EndedSession[] {
-  const rows = (
-    project
-      ? db()
-          .prepare(`${SELECT} WHERE state = 'ended' AND (cwd = ? OR substr(cwd, 1, length(?) + 1) = ? || '/') ORDER BY ended DESC LIMIT ?`)
-          .all(project, project, project, limit)
-      : db().prepare(`${SELECT} WHERE state = 'ended' ORDER BY ended DESC LIMIT ?`).all(limit)
-  ) as unknown as SessionRecord[];
-  return rows.map((r) => ({ ...r, conversations: conversationsOf(r.uid) }));
+/**
+ * Holds `cwd` (the folder itself or anything inside it). `col` is a trusted column expression; the
+ * folder is bound as `$p`.
+ */
+const INSIDE = (col: string) => `(cwd = ${col} OR substr(cwd, 1, length(${col}) + 1) = ${col} || '/')`;
+
+/**
+ * Ended sessions in one project, the way the list groups live ones: the folder or anything in it,
+ * except what a deeper (nested) project holds.
+ */
+const IN_PROJECT = `state = 'ended' AND ${INSIDE('$p')}
+  AND NOT EXISTS (SELECT 1 FROM projects q WHERE length(q.path) > length($p) AND ${INSIDE('q.path')})`;
+
+/** Ended sessions, latest first; with `project`, only those that belong to it (see IN_PROJECT). */
+export function listEnded(project?: string, limit = 100): { sessions: EndedSession[]; total: number } {
+  const where = project ? IN_PROJECT : `state = 'ended'`;
+  const params: Record<string, string> = project ? { p: project } : {};
+  const rows = db().prepare(`${SELECT} WHERE ${where} ORDER BY ended DESC LIMIT $limit`).all({ ...params, limit }) as unknown as SessionRecord[];
+  const { n } = db().prepare(`SELECT count(*) AS n FROM sessions WHERE ${where}`).get(params) as { n: number };
+  return { sessions: rows.map((r) => ({ ...r, conversations: conversationsOf(r.uid) })), total: n };
 }
