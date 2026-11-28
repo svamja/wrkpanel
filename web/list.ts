@@ -128,6 +128,8 @@ function card(s: Session, home: string, project: Project | null, act: Actions): 
       h('button', { class: 'icon', title: 'Rename', 'aria-label': `Rename ${s.name}`, onclick: () => act.rename(s) }, '✎'),
     ),
     showCwd ? h('div', { class: 'card-cwd', title: s.cwd }, tildify(s.cwd, home)) : null,
+    // The todo's note, kept from its card (the whole note: ⓘ)
+    s.note ? h('div', { class: 'todo-text' }, s.note) : null,
     h(
       'div',
       { class: 'card-meta' },

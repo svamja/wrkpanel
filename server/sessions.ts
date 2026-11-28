@@ -68,6 +68,8 @@ const EXIT_CHECK_MS = 2000;
 /** How long a SessionEnd hook still explains a session that disappeared. */
 const EXIT_HINT_MS = 60_000;
 const MAX_REASON = 40;
+/** Characters of a todo's note sent with each session for its card (see notePreview). */
+const NOTE_PREVIEW = 400;
 
 function byUid(uid: string): SessionRecord | undefined {
   return db().prepare(`${SELECT} WHERE uid = ?`).get(uid) as SessionRecord | undefined;
@@ -191,14 +193,15 @@ export async function startSession(input: StartInput): Promise<Session> {
   try {
     await endStale(id); // freeId picked an id no live session has: a record still running under it is stale
     const pos = input.pos ?? Date.now();
-    insert({
+    const rec: SessionRecord = {
       uid, tmuxId: id, name, cwd,
       origin: input.prompt ? 'todo' : 'manual', originRef: input.todoId ?? null, prompt: input.prompt ?? null,
       state: 'running', created: Date.now(), ended: null, endReason: null, endDetail: null, pos,
-    });
+    };
+    insert(rec);
     try {
       const session = await tmux.createSession({ id, uid, name, cwd, continue: input.continue === true, prompt: input.prompt });
-      return { ...session, pos };
+      return { ...session, note: notePreview(rec), pos };
     } catch (err) {
       if (await tmux.sessionExists(id)) await tmux.killSession(id).catch(() => {}); // half set up
       db().prepare('DELETE FROM sessions WHERE uid = ?').run(uid);
@@ -232,14 +235,29 @@ export async function rename(id: string, input: unknown): Promise<string> {
   return name;
 }
 
-/** The todo a live session was started from, or null. A todo title has no newline, so the first blank line splits it. */
+/** A started todo's prompt back into title and note. A todo title has no newline, so the first blank line splits it. */
+function splitPrompt(prompt: string): { title: string; text: string } {
+  const cut = prompt.indexOf('\n\n');
+  return cut < 0 ? { title: prompt, text: '' } : { title: prompt.slice(0, cut), text: prompt.slice(cut + 2) };
+}
+
+/**
+ * The start of a record's todo note, for its card. The card shows three lines, so the 2 s list
+ * refresh carries this much and not a note of up to 12 KB.
+ */
+function notePreview(rec: SessionRecord): string {
+  if (rec.origin !== 'todo' || !rec.prompt) return '';
+  const { text } = splitPrompt(rec.prompt);
+  return text.length > NOTE_PREVIEW ? text.slice(0, NOTE_PREVIEW) + '…' : text;
+}
+
+/** The todo a live session was started from, or null. */
 export async function sessionTodo(id: string): Promise<{ title: string; text: string } | null> {
   tmux.assertId(id);
   const rec = runningByTmux(id);
   if (!rec || !(await tmux.sessionExists(id))) throw new HttpError(404, 'session not found');
   if (rec.origin !== 'todo' || !rec.prompt) return null;
-  const cut = rec.prompt.indexOf('\n\n');
-  return cut < 0 ? { title: rec.prompt, text: '' } : { title: rec.prompt.slice(0, cut), text: rec.prompt.slice(cut + 2) };
+  return splitPrompt(rec.prompt);
 }
 
 // ---------- hooks ----------
@@ -318,6 +336,7 @@ async function reconcileLocked(live: Session[]): Promise<Session[]> {
     seen.add(rec.uid);
     s.uid = rec.uid;
     s.todo = rec.origin === 'todo';
+    s.note = notePreview(rec);
     s.pos = rec.pos;
     const t = s.status?.transcript;
     if (t) addConversation(rec.uid, claudeIdOf(t), t, null); // also covers sessions adopted mid-conversation
@@ -332,7 +351,7 @@ async function reconcileLocked(live: Session[]): Promise<Session[]> {
 
 /**
  * Bring the records in line with what tmux has: adopt live sessions without one, end running ones
- * whose session is gone. Fills `uid` and `todo` on the sessions and returns them.
+ * whose session is gone. Fills `uid`, `todo`, `note` and `pos` on the sessions and returns them.
  */
 export function reconcile(live: Session[]): Promise<Session[]> {
   const run = queue.then(() => reconcileLocked(live));

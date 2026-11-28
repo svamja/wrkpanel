@@ -10,6 +10,8 @@ export interface Session {
   status: Status | null;
   /** Started from a todo; api.sessionTodo() fetches it. */
   todo: boolean;
+  /** The start of the todo's note ('' if none), shown on the card as on the todo card. */
+  note: string;
   /** claude.ai artifacts this session published, updated, read or opened; latest first. */
   artifacts: Artifact[];
   /** Place among its project's cards (sessions and todos together), lowest first. */
