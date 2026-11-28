@@ -14,7 +14,10 @@ export class HttpError extends Error {
 }
 
 export interface Session {
+  /** tmux session name, `wp-<slug>`; in the page URL. Reused once the session ends. */
   id: string;
+  /** The session record's stable id (`s-<hex>`, tmux option @wp_uid). '' until sessions.ts adopts it. */
+  uid: string;
   name: string;
   cwd: string;
   /** Unix ms */
@@ -23,14 +26,8 @@ export interface Session {
   attached: number;
   /** null = no hook has reported yet (a session started before status badges existed). */
   status: Status | null;
-  /** Started from a todo: the todo is kept on the session (GET /api/sessions/:id/todo). */
+  /** Started from a todo: its prompt is kept on the session record (GET /api/sessions/:id/todo). Set by sessions.ts. */
   todo: boolean;
-}
-
-/** The todo a session was started from. */
-export interface SessionTodo {
-  title: string;
-  text: string;
 }
 
 export type StatusState = 'working' | 'waiting' | 'needs';
@@ -147,7 +144,7 @@ export async function listSessions(): Promise<Session[]> {
       'list-sessions',
       '-F',
       '#{session_name}\t#{@wp_name}\t#{@wp_cwd}\t#{session_created}\t#{session_attached}' +
-        '\t#{@wp_state}\t#{@wp_detail}\t#{@wp_since}\t#{@wp_transcript}\t#{?@wp_todo,1,}',
+        '\t#{@wp_state}\t#{@wp_detail}\t#{@wp_since}\t#{@wp_transcript}\t#{@wp_uid}',
     ]);
   } catch (err) {
     if (isNoServer(err)) return [];
@@ -157,15 +154,16 @@ export async function listSessions(): Promise<Session[]> {
     .split('\n')
     .filter(Boolean)
     .map((line) => {
-      const [id, name, cwd, created, attached, state, detail, since, transcript, todo] = line.split('\t');
+      const [id, name, cwd, created, attached, state, detail, since, transcript, uid] = line.split('\t');
       return {
         id,
+        uid: uid ?? '',
         name: name || id,
         cwd,
         created: Number(created) * 1000,
         attached: Number(attached) || 0,
         status: parseStatus(state, detail, since, transcript),
-        todo: todo === '1',
+        todo: false,
       };
     })
     .filter((s) => ID_RE.test(s.id))
@@ -229,14 +227,17 @@ export function expandHome(p: string): string {
   return p;
 }
 
-export interface CreateInput {
-  name: unknown;
-  cwd: unknown;
-  continue?: unknown;
-  /**
-   * First message for Claude (a started todo): "title" or "title\n\ntext". Not from the browser: todos.ts
-   * builds and checks it. Also kept on the session as @wp_todo, so the card can show the original todo.
-   */
+/** What sessions.ts has checked and decided before tmux is asked to start a session. */
+export interface CreateSpec {
+  /** From freeId(). */
+  id: string;
+  uid: string;
+  /** From cleanName(). */
+  name: string;
+  /** From folderPath(). */
+  cwd: string;
+  continue: boolean;
+  /** First message for Claude (a started todo): "title" or "title\n\ntext". */
   prompt?: string;
 }
 
@@ -255,29 +256,32 @@ export function folderPath(input: unknown): string {
 }
 
 /** A session name from the browser: control characters stripped (tmux option values and card text stay clean). */
-function cleanName(input: unknown): string {
+export function cleanName(input: unknown): string {
   if (typeof input !== 'string') throw new HttpError(400, 'name is required');
   const name = input.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 60);
   if (!name) throw new HttpError(400, 'name is required');
   return name;
 }
 
-export async function createSession(input: CreateInput): Promise<Session> {
-  const name = cleanName(input.name);
-  const cwd = folderPath(input.cwd);
-
+/** A session id for this name that no live session has: `wp-<slug>`, then `-2`, `-3`… */
+export async function freeId(name: string): Promise<string> {
   const slug = slugify(name) || 'session';
   const taken = new Set((await listSessions()).map((s) => s.id));
   let id = `wp-${slug}`;
   for (let n = 2; taken.has(id); n++) id = `wp-${slug}-${n}`;
   assertId(id);
+  return id;
+}
 
+export async function createSession(spec: CreateSpec): Promise<Session> {
+  const { id, uid, name, cwd } = spec;
+  assertId(id);
   // --settings adds the status hooks to this session only; ~/.claude/settings.json is never touched.
   // A prompt goes after `--`, so one starting with "-" is never read as a flag.
   const cmd = [
     claudeBin, '--settings', HOOKS_FILE,
-    ...(input.continue === true ? ['--continue'] : []),
-    ...(input.prompt ? ['--', input.prompt] : []),
+    ...(spec.continue ? ['--continue'] : []),
+    ...(spec.prompt ? ['--', spec.prompt] : []),
   ];
   // Multiple command args => tmux execs claude directly, no shell in between.
   await tmux([
@@ -286,29 +290,34 @@ export async function createSession(input: CreateInput): Promise<Session> {
     '--', ...cmd,
   ]);
   // set-option takes a pane target: `=id:` = exact session match. `--` so a name starting with "-" is not a flag.
+  await tmux(['set-option', '-t', `=${id}:`, '--', '@wp_uid', uid]);
   await tmux(['set-option', '-t', `=${id}:`, '--', '@wp_name', name]);
   await tmux(['set-option', '-t', `=${id}:`, '--', '@wp_cwd', cwd]);
-  // Stored as the exact prompt: it already fit through tmux in new-session, so it fits here too.
-  if (input.prompt) await tmux(['set-option', '-t', `=${id}:`, '--', '@wp_todo', input.prompt]);
   // Claude starts at a prompt (or the folder-trust question): it's your turn until a hook says otherwise.
   const status: Status = { state: 'waiting', detail: '', since: Date.now(), transcript: '' };
   await setStatus(id, status);
 
-  return { id, name, cwd, created: Date.now(), attached: 0, status, todo: Boolean(input.prompt) };
+  return { id, uid, name, cwd, created: Date.now(), attached: 0, status, todo: Boolean(spec.prompt) };
+}
+
+/** Tag a live session with its record's uid (sessions started before records existed). */
+export async function setUid(id: string, uid: string): Promise<void> {
+  assertId(id);
+  await tmux(['set-option', '-t', `=${id}:`, '--', '@wp_uid', uid]);
 }
 
 /**
- * The todo a session was started from, or null. @wp_todo holds the prompt; a todo title never has a
- * newline (todos.ts strips them), so the first blank line splits title from text.
+ * The prompt a session started before records existed was started with (the old @wp_todo option),
+ * or ''. Read once, when sessions.ts adopts the session.
  */
-export async function getSessionTodo(id: string): Promise<SessionTodo | null> {
+export async function legacyTodo(id: string): Promise<string> {
   assertId(id);
-  if (!(await sessionExists(id))) throw new HttpError(404, 'session not found');
-  // -v: the raw value (newlines kept); -q: empty instead of an error when unset.
-  const raw = (await tmux(['show-options', '-qv', '-t', `=${id}:`, '@wp_todo'])).replace(/\n$/, '');
-  if (!raw) return null;
-  const cut = raw.indexOf('\n\n');
-  return cut < 0 ? { title: raw, text: '' } : { title: raw.slice(0, cut), text: raw.slice(cut + 2) };
+  try {
+    // -v: the raw value (newlines kept); -q: empty instead of an error when unset.
+    return (await tmux(['show-options', '-qv', '-t', `=${id}:`, '@wp_todo'])).replace(/\n$/, '');
+  } catch {
+    return '';
+  }
 }
 
 /** Change the shown name. The id (and so the page URL) stays the same. */

@@ -1,14 +1,14 @@
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
-import { TODOS_FILE } from './config.js';
-import { HttpError, createSession, type Session } from './tmux.js';
+import { db } from './db.js';
+import { startSession } from './sessions.js';
+import { HttpError, type Session } from './tmux.js';
 
 /**
  * A todo is a parked session: a title and a note kept under a project. Starting it (▶) opens a new
  * session in the project's folder, named after the title, with title + text as Claude's first prompt;
- * the todo leaves the list and is kept on the session instead (ⓘ on its card). Kept in ~/.config/wrkpanel/todos.json, next to projects.json. Removing a
- * project leaves its todos in the file; they show again if the project is added back.
+ * the todo leaves the list and its prompt is kept on the session record instead (ⓘ on its card). Kept
+ * in wrkpanel's database (db.ts). Removing a project leaves its todos there; they show again if the
+ * project is added back.
  */
 export interface Todo {
   /** `t-` + 12 hex chars. */
@@ -29,28 +29,14 @@ const TODO_ID_RE = /^t-[0-9a-f]{12}$/;
 const MAX_PROMPT_BYTES = 12_000;
 const MAX_TITLE = 120;
 
-function load(): Todo[] {
-  try {
-    const data = JSON.parse(readFileSync(TODOS_FILE, 'utf8')) as { todos?: unknown };
-    if (!Array.isArray(data.todos)) return [];
-    return data.todos.filter(
-      (t): t is Todo =>
-        typeof t?.id === 'string' &&
-        typeof t?.project === 'string' &&
-        typeof t?.title === 'string' &&
-        typeof t?.text === 'string' &&
-        typeof t?.created === 'number',
-    );
-  } catch {
-    return []; // no file yet, or unreadable
-  }
+const COLS = 'id, project, title, text, created';
+
+function get(id: string): Todo | undefined {
+  return db().prepare(`SELECT ${COLS} FROM todos WHERE id = ?`).get(id) as Todo | undefined;
 }
 
-function save(todos: Todo[]): void {
-  mkdirSync(dirname(TODOS_FILE), { recursive: true });
-  const tmp = `${TODOS_FILE}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify({ todos }, null, 2) + '\n');
-  renameSync(tmp, TODOS_FILE); // atomic: a crash never leaves half a file
+function insert(t: Todo): void {
+  db().prepare(`INSERT INTO todos (${COLS}) VALUES (?, ?, ?, ?, ?)`).run(t.id, t.project, t.title, t.text, t.created);
 }
 
 /** What Claude receives as its first message. */
@@ -81,49 +67,44 @@ function assertTodoId(id: string): void {
 
 /** Todos, oldest first (the order they were parked in). */
 export function listTodos(): Todo[] {
-  return load().sort((a, b) => a.created - b.created);
+  return db().prepare(`SELECT ${COLS} FROM todos ORDER BY created, id`).all() as unknown as Todo[];
 }
 
 /** `project` must be a project path from the list; the caller checks that. */
 export function addTodo(project: string, input: { title?: unknown; text?: unknown }): Todo {
   const todo: Todo = { id: `t-${randomBytes(6).toString('hex')}`, project, ...clean(input), created: Date.now() };
-  save([...load(), todo]);
+  insert(todo);
   return todo;
 }
 
 export function updateTodo(id: string, input: { title?: unknown; text?: unknown }): Todo {
   assertTodoId(id);
-  const todos = load();
-  const i = todos.findIndex((t) => t.id === id);
-  if (i < 0) throw new HttpError(404, 'todo not found');
-  todos[i] = { ...todos[i], ...clean(input) };
-  save(todos);
-  return todos[i];
+  const { title, text } = clean(input);
+  const { changes } = db().prepare('UPDATE todos SET title = ?, text = ? WHERE id = ?').run(title, text, id);
+  if (!changes) throw new HttpError(404, 'todo not found');
+  return get(id)!;
 }
 
 export function removeTodo(id: string): void {
   assertTodoId(id);
-  const todos = load();
-  const rest = todos.filter((t) => t.id !== id);
-  if (rest.length === todos.length) throw new HttpError(404, 'todo not found');
-  save(rest);
+  const { changes } = db().prepare('DELETE FROM todos WHERE id = ?').run(id);
+  if (!changes) throw new HttpError(404, 'todo not found');
 }
 
 /**
  * Start a todo: a new session in its project folder with the todo as the first prompt. The todo is
- * taken out of the file before the (slow) tmux calls, so a double click or a second tab can't start it
- * twice, and put back if the session fails to start.
+ * deleted before the (slow) tmux calls, so a double click or a second tab can't start it twice, and
+ * put back if the session fails to start.
  */
 export async function startTodo(id: string): Promise<Session> {
   assertTodoId(id);
-  const todos = load();
-  const todo = todos.find((t) => t.id === id);
+  const todo = get(id);
   if (!todo) throw new HttpError(404, 'todo not found');
-  save(todos.filter((t) => t.id !== id));
+  if (!db().prepare('DELETE FROM todos WHERE id = ?').run(id).changes) throw new HttpError(404, 'todo not found');
   try {
-    return await createSession({ name: todo.title, cwd: todo.project, prompt: promptOf(todo) });
+    return await startSession({ name: todo.title, cwd: todo.project, prompt: promptOf(todo), todoId: todo.id });
   } catch (err) {
-    save([...load(), todo]);
+    insert(todo);
     throw err;
   }
 }

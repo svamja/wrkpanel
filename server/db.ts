@@ -1,0 +1,177 @@
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import type { DatabaseSync } from 'node:sqlite';
+import { ARTIFACTS_FILE, DATA_DIR, DB_FILE, PROJECTS_FILE, TODOS_FILE } from './config.js';
+
+/**
+ * wrkpanel's own data, in one SQLite file (~/.config/wrkpanel/wrkpanel.db): projects, todos, session
+ * records and artifact links. node:sqlite is built into Node 22; it is synchronous, so a write never
+ * interleaves with another one. Schema changes go in MIGRATIONS, tracked with PRAGMA user_version.
+ *
+ * The first start after the move to SQLite imports projects.json, todos.json and artifacts.json once.
+ * Those files are left where they are and never read again.
+ */
+
+/** node:sqlite prints an ExperimentalWarning on load in Node 22; it is stable enough for this use. */
+function loadSqlite(): typeof import('node:sqlite') {
+  const emit = process.emitWarning;
+  process.emitWarning = function (warning: string | Error, ...rest: unknown[]) {
+    const msg = typeof warning === 'string' ? warning : warning?.message;
+    if (/SQLite/.test(msg ?? '')) return;
+    return (emit as (...a: unknown[]) => void).call(process, warning, ...rest);
+  } as typeof process.emitWarning;
+  try {
+    return createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
+  } finally {
+    process.emitWarning = emit;
+  }
+}
+
+const MIGRATIONS: ((db: DatabaseSync) => void)[] = [
+  // 1: the first schema, plus the import of the JSON files.
+  (db) => {
+    db.exec(`
+      CREATE TABLE projects (
+        path  TEXT PRIMARY KEY,
+        name  TEXT NOT NULL,
+        added INTEGER NOT NULL
+      );
+      CREATE TABLE todos (
+        id      TEXT PRIMARY KEY,
+        project TEXT NOT NULL,
+        title   TEXT NOT NULL,
+        text    TEXT NOT NULL,
+        created INTEGER NOT NULL
+      );
+      -- One row per wrkpanel session, kept after its tmux session is gone.
+      CREATE TABLE sessions (
+        uid        TEXT PRIMARY KEY,           -- s-<12 hex>, also the tmux option @wp_uid
+        tmux_id    TEXT NOT NULL,              -- wp-<slug>; reused once the session ends
+        name       TEXT NOT NULL,
+        cwd        TEXT NOT NULL,
+        origin     TEXT NOT NULL,              -- manual | todo
+        origin_ref TEXT,                       -- the todo's id
+        prompt     TEXT,                       -- first message (a started todo)
+        state      TEXT NOT NULL,              -- running | ended
+        created    INTEGER NOT NULL,           -- Unix ms
+        ended      INTEGER,
+        end_reason TEXT,                       -- terminated | exited | gone
+        end_detail TEXT                        -- Claude's SessionEnd reason, when it sent one
+      );
+      CREATE UNIQUE INDEX sessions_running ON sessions(tmux_id) WHERE state = 'running';
+      CREATE INDEX sessions_ended ON sessions(ended) WHERE state = 'ended';
+      -- Claude conversations a session ran: a new one after /clear, the same one again after --resume.
+      CREATE TABLE conversations (
+        session_uid       TEXT NOT NULL REFERENCES sessions(uid) ON DELETE CASCADE,
+        claude_session_id TEXT NOT NULL,
+        transcript        TEXT NOT NULL,
+        source            TEXT,                -- SessionStart source: startup | resume | clear | compact
+        started           INTEGER NOT NULL,
+        PRIMARY KEY (session_uid, claude_session_id)
+      );
+      -- One row per artifact (see artifacts.ts). cwds and sessions are JSON arrays of strings.
+      CREATE TABLE artifacts (
+        url      TEXT PRIMARY KEY,
+        uuid     TEXT,
+        title    TEXT NOT NULL,
+        first    INTEGER NOT NULL,
+        last     INTEGER NOT NULL,
+        cwds     TEXT NOT NULL,
+        sessions TEXT NOT NULL,
+        deleted  INTEGER NOT NULL DEFAULT 0
+      );
+    `);
+    importJson(db);
+  },
+];
+
+function readJson(file: string, key: string): unknown[] {
+  if (!existsSync(file)) return [];
+  try {
+    const list = (JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>)[key];
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return []; // unreadable: same as the old code, which treated it as empty
+  }
+}
+
+const isStr = (v: unknown): v is string => typeof v === 'string';
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+function importJson(db: DatabaseSync): void {
+  const project = db.prepare('INSERT OR IGNORE INTO projects (path, name, added) VALUES (?, ?, ?)');
+  for (const p of readJson(PROJECTS_FILE, 'projects') as Record<string, unknown>[]) {
+    if (isStr(p?.path) && isStr(p.name) && isNum(p.added)) project.run(p.path, p.name, p.added);
+  }
+  const todo = db.prepare('INSERT OR IGNORE INTO todos (id, project, title, text, created) VALUES (?, ?, ?, ?, ?)');
+  for (const t of readJson(TODOS_FILE, 'todos') as Record<string, unknown>[]) {
+    if (isStr(t?.id) && isStr(t.project) && isStr(t.title) && isStr(t.text) && isNum(t.created)) {
+      todo.run(t.id, t.project, t.title, t.text, t.created);
+    }
+  }
+  // Session keys stay `<tmux id>@<created>` for now; reconcile() turns live ones into uids.
+  const artifact = db.prepare(
+    'INSERT OR IGNORE INTO artifacts (url, uuid, title, first, last, cwds, sessions, deleted) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+  );
+  for (const a of readJson(ARTIFACTS_FILE, 'artifacts') as Record<string, unknown>[]) {
+    if (!isStr(a?.url) || !isStr(a.title) || !isNum(a.first) || !isNum(a.last)) continue;
+    if (!Array.isArray(a.cwds) || !Array.isArray(a.sessions)) continue;
+    artifact.run(
+      a.url,
+      isStr(a.uuid) ? a.uuid : null,
+      a.title,
+      a.first,
+      a.last,
+      JSON.stringify(a.cwds.filter(isStr)),
+      JSON.stringify(a.sessions.filter(isStr)),
+      a.deleted === true ? 1 : 0,
+    );
+  }
+}
+
+function migrate(db: DatabaseSync): void {
+  let version = Number((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version);
+  while (version < MIGRATIONS.length) {
+    tx(db, () => {
+      MIGRATIONS[version](db);
+      db.exec(`PRAGMA user_version = ${version + 1}`);
+    });
+    version++;
+  }
+}
+
+function tx<T>(db: DatabaseSync, fn: () => T): T {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const out = fn();
+    db.exec('COMMIT');
+    return out;
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
+let handle: DatabaseSync | null = null;
+
+/** The open database; the first call creates it and runs any pending migrations. */
+export function db(): DatabaseSync {
+  if (handle) return handle;
+  mkdirSync(DATA_DIR, { recursive: true });
+  const { DatabaseSync } = loadSqlite();
+  const d = new DatabaseSync(DB_FILE);
+  d.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 2000;');
+  migrate(d);
+  handle = d;
+  return d;
+}
+
+/** Run `fn` in one transaction: all of its writes land, or none. Not reentrant. */
+export function transaction<T>(fn: () => T): T {
+  return tx(db(), fn);
+}
+
+export function closeDb(): void {
+  handle?.close();
+  handle = null;
+}

@@ -1,9 +1,7 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { open, readdir } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
-import { ARTIFACTS_FILE } from './config.js';
-import type { Session } from './tmux.js';
+import { db, transaction } from './db.js';
 
 /**
  * Artifact links: the claude.ai artifacts (pages, docs) a session published, updated, read or opened.
@@ -16,8 +14,8 @@ import type { Session } from './tmux.js';
  * returns `url`, `title`, `artifact_id`; a doc returns `frame.artifactUrl`). Quickstart, type listings
  * and `type_url` / `from_url` are templates or sources, not the session's own artifacts, so they're skipped.
  *
- * Every link found is kept in ~/.config/wrkpanel/artifacts.json, one record per artifact, with the
- * folders and sessions that touched it. A session shows its own; a project shows every artifact any
+ * Every link found is kept in wrkpanel's database (db.ts), one row per artifact, with the folders and
+ * session records that touched it. A session shows its own; a project shows every artifact any
  * session in its folder ever touched, so that list keeps growing after the sessions end.
  *
  * One artifact can show up under two URLs (claude.ai/artifact/<short id> and
@@ -36,7 +34,10 @@ export interface ArtifactLink {
   last: number;
   /** Folders (session cwds) it was touched from. Projects are matched against these. */
   cwds: string[];
-  /** Sessions that touched it, as `<id>@<created>` (an id is reused once its session ends). */
+  /**
+   * Session records that touched it, by uid. Links kept before session records existed hold
+   * `<tmux id>@<created>` keys instead; rekey() turns a live one into its uid.
+   */
   sessions: string[];
   /** Deleted with the Artifact tool: kept so a rescan doesn't bring it back, never shown. */
   deleted?: boolean;
@@ -247,37 +248,62 @@ async function transcriptFiles(transcript: string): Promise<string[]> {
 
 // ---------- the store ----------
 
+/** Every row, loaded once; record() changes it in place and save() writes it back. */
 let cache: ArtifactLink[] | null = null;
 
-function isLink(a: unknown): a is ArtifactLink {
-  const x = obj(a);
-  return (
-    !!x &&
-    typeof x.url === 'string' &&
-    typeof x.title === 'string' &&
-    typeof x.first === 'number' &&
-    typeof x.last === 'number' &&
-    Array.isArray(x.cwds) &&
-    Array.isArray(x.sessions)
-  );
+interface Row {
+  url: string;
+  uuid: string | null;
+  title: string;
+  first: number;
+  last: number;
+  cwds: string;
+  sessions: string;
+  deleted: number;
+}
+
+function strings(json: string): string[] {
+  try {
+    const v = JSON.parse(json) as unknown;
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
 }
 
 function load(): ArtifactLink[] {
   if (cache) return cache;
-  try {
-    const data = JSON.parse(readFileSync(ARTIFACTS_FILE, 'utf8')) as { artifacts?: unknown };
-    cache = Array.isArray(data.artifacts) ? data.artifacts.filter(isLink) : [];
-  } catch {
-    cache = []; // no file yet, or unreadable
-  }
+  const rows = db().prepare('SELECT url, uuid, title, first, last, cwds, sessions, deleted FROM artifacts').all() as unknown as Row[];
+  cache = rows.map((r) => ({
+    url: r.url,
+    ...(r.uuid ? { uuid: r.uuid } : {}),
+    title: r.title,
+    first: r.first,
+    last: r.last,
+    cwds: strings(r.cwds),
+    sessions: strings(r.sessions),
+    ...(r.deleted ? { deleted: true } : {}),
+  }));
   return cache;
 }
 
+/** Write the whole list: rows for links merged away are deleted. One transaction. */
 function save(links: ArtifactLink[]): void {
-  mkdirSync(dirname(ARTIFACTS_FILE), { recursive: true });
-  const tmp = `${ARTIFACTS_FILE}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify({ artifacts: links }, null, 2) + '\n');
-  renameSync(tmp, ARTIFACTS_FILE); // atomic: a crash never leaves half a file
+  transaction(() => {
+    const d = db();
+    const upsert = d.prepare(
+      `INSERT INTO artifacts (url, uuid, title, first, last, cwds, sessions, deleted) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(url) DO UPDATE SET uuid = excluded.uuid, title = excluded.title, first = excluded.first,
+         last = excluded.last, cwds = excluded.cwds, sessions = excluded.sessions, deleted = excluded.deleted`,
+    );
+    const keep = new Set<string>();
+    for (const a of links) {
+      keep.add(a.url);
+      upsert.run(a.url, a.uuid ?? null, a.title, a.first, a.last, JSON.stringify(a.cwds), JSON.stringify(a.sessions), a.deleted ? 1 : 0);
+    }
+    const del = d.prepare('DELETE FROM artifacts WHERE url = ?');
+    for (const { url } of d.prepare('SELECT url FROM artifacts').all() as { url: string }[]) if (!keep.has(url)) del.run(url);
+  });
 }
 
 function addUnique(list: string[], value: string, max = Infinity): boolean {
@@ -349,15 +375,13 @@ export function record(links: ArtifactLink[], found: Found[], sessionKey: string
 
 // ---------- sessions ----------
 
-export function sessionKey(s: Pick<Session, 'id' | 'created'>): string {
-  return `${s.id}@${s.created}`;
+/** One session record to read: its uid, its folder, and every transcript it has used. */
+export interface SyncTarget {
+  uid: string;
+  cwd: string;
+  /** Main transcripts (one per conversation: a new one after /clear). Subagent files are found from these. */
+  transcripts: string[];
 }
-
-/**
- * Every transcript each live session has used. The status holds only the current one; after /clear
- * the old one still gets read to its end.
- */
-const transcriptsBySession = new Map<string, Set<string>>();
 
 /** One sync at a time: scans and store writes never interleave. */
 let queue: Promise<unknown> = Promise.resolve();
@@ -367,17 +391,13 @@ function serial<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
-async function syncLocked(sessions: Session[]): Promise<void> {
+async function syncLocked(targets: SyncTarget[]): Promise<void> {
   const links = load();
   let changed = false;
-  for (const s of sessions) {
-    const key = sessionKey(s);
-    let set = transcriptsBySession.get(key);
-    if (!set) transcriptsBySession.set(key, (set = new Set()));
-    if (s.status?.transcript) set.add(s.status.transcript);
-    for (const t of set) {
-      for (const file of await transcriptFiles(t)) {
-        if (record(links, await scanFile(file), key, s.cwd)) changed = true;
+  for (const t of targets) {
+    for (const transcript of t.transcripts) {
+      for (const file of await transcriptFiles(transcript)) {
+        if (record(links, await scanFile(file), t.uid, t.cwd)) changed = true;
       }
     }
   }
@@ -385,22 +405,41 @@ async function syncLocked(sessions: Session[]): Promise<void> {
 }
 
 /** Read new transcript lines of these sessions and keep the links found. */
-export function syncSessions(sessions: Session[]): Promise<void> {
-  return serial(() => syncLocked(sessions));
+export function syncSessions(targets: SyncTarget[]): Promise<void> {
+  return serial(() => syncLocked(targets));
 }
 
-/** Like syncSessions for the full list, and forget sessions (and their read positions) that ended. */
-export function syncAll(sessions: Session[]): Promise<void> {
+/**
+ * Like syncSessions for every live session, then forget the read positions of transcripts no live
+ * session uses any more (an ended session got its final sync when it ended).
+ */
+export function syncAll(targets: SyncTarget[]): Promise<void> {
   return serial(async () => {
-    const live = new Set(sessions.map(sessionKey));
-    for (const key of transcriptsBySession.keys()) if (!live.has(key)) transcriptsBySession.delete(key);
-    await syncLocked(sessions);
-    const used = new Set<string>();
-    for (const set of transcriptsBySession.values()) for (const t of set) used.add(t);
+    await syncLocked(targets);
+    const used = new Set(targets.flatMap((t) => t.transcripts));
     for (const path of scans.keys()) {
       const main = path.replace(/\/subagents\/[^/]+\.jsonl$/, '.jsonl');
       if (!used.has(main)) scans.delete(path);
     }
+  });
+}
+
+/**
+ * A live session from before session records got its uid: its links, kept under the old
+ * `<tmux id>@<created>` key, now point at the record instead.
+ */
+export function rekey(oldKey: string, uid: string): Promise<void> {
+  return serial(async () => {
+    const links = load();
+    let changed = false;
+    for (const a of links) {
+      const i = a.sessions.indexOf(oldKey);
+      if (i < 0) continue;
+      if (a.sessions.includes(uid)) a.sessions.splice(i, 1);
+      else a.sessions[i] = uid;
+      changed = true;
+    }
+    if (changed) save(links);
   });
 }
 
@@ -416,11 +455,11 @@ export function listArtifacts(): ArtifactView[] {
     .map(view);
 }
 
-/** The artifacts one session touched, latest first. */
-export function artifactsOf(s: Pick<Session, 'id' | 'created'>): ArtifactView[] {
-  const key = sessionKey(s);
+/** The artifacts one session record touched, latest first. */
+export function artifactsOf(uid: string): ArtifactView[] {
+  if (!uid) return [];
   return load()
-    .filter((a) => !a.deleted && a.sessions.includes(key))
+    .filter((a) => !a.deleted && a.sessions.includes(uid))
     .sort((a, b) => b.last - a.last)
     .map(view);
 }

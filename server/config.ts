@@ -21,8 +21,10 @@ export const SOCKET = process.env.WRKPANEL_SOCKET || 'wrkpanel';
 export const TMUX_CONF = join(ROOT, 'tmux.conf');
 /** Claude Code hooks passed to every session with `claude --settings`; they report status to /api/hooks. */
 export const HOOKS_FILE = join(ROOT, 'claude-hooks.json');
-/** Where wrkpanel keeps its own data (projects, todos, artifact links). Override for testing, like WRKPANEL_SOCKET. */
+/** Where wrkpanel keeps its own data (projects, todos, session records, artifact links). Override for testing, like WRKPANEL_SOCKET. */
 export const DATA_DIR = process.env.WRKPANEL_DATA || join(homedir(), '.config', 'wrkpanel');
+export const DB_FILE = join(DATA_DIR, 'wrkpanel.db');
+/** The JSON files used before SQLite: imported into DB_FILE once (db.ts), then never read. */
 export const PROJECTS_FILE = join(DATA_DIR, 'projects.json');
 export const TODOS_FILE = join(DATA_DIR, 'todos.json');
 export const ARTIFACTS_FILE = join(DATA_DIR, 'artifacts.json');

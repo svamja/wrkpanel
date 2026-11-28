@@ -191,6 +191,32 @@ session). The **needs a browser check** items can only be confirmed by hand in a
 - [x] Checked in headless Chrome: card chip, dialog, project list (light and dark), terminal bar count
       updating while open
 
+### 9. Session records and SQLite (architecture review item 1, phase 0)
+- [x] `server/db.ts`: one SQLite file `~/.config/wrkpanel/wrkpanel.db` via `node:sqlite` (its Node 22
+      ExperimentalWarning is filtered), WAL, migrations by `PRAGMA user_version`. Migration 1 imports
+      `projects.json`, `todos.json`, `artifacts.json` once; the files are left untouched
+- [x] `projects.ts`, `todos.ts`, `artifacts.ts` read and write the database instead of their JSON files
+- [x] `server/sessions.ts`: a record per session (`uid` = `s-<hex>`, also tmux option `@wp_uid`): name, cwd,
+      origin (`manual` | `todo` + todo id), prompt, `running` | `ended`, end reason (`terminated`, `exited`
+      + Claude's reason, `gone`). At most one running record per tmux id (unique partial index)
+- [x] The record goes in before `tmux new-session`, so Claude's first hooks find it; removed again if tmux fails
+- [x] Conversations: Claude's `session_id` + transcript from every hook (SessionStart `source` kept), and
+      from `@wp_transcript` for adopted sessions. A `/clear` adds a second one to the same record
+- [x] `SessionEnd` hook added. It is only a hint: `/clear` fires it too. 2 s later, if the tmux session is
+      gone, the record ends as `exited` with Claude's reason
+- [x] Reconciler (startup and every `GET /api/sessions`): adopts live sessions without a record (old
+      `@wp_todo` becomes the prompt; artifact keys `<id>@<created>` become the uid) and ends running records
+      with no live session as `gone`. Every end runs a last artifact sync from the stored transcripts
+- [x] `@wp_todo` is no longer written; ⓘ reads the prompt from the record. Artifacts link to the uid
+- [x] `GET /api/history[?project=&limit=]`: ended records with their conversations (no page yet)
+- [x] Tested headless (socket `wptest`, port 7790, data dir with a copy of the real JSON files): import
+      counts, adoption + legacy todo + artifact rekey, real Claude sessions with `/exit` → exited
+      `prompt_input_exit`, `/clear` → still running with 2 conversations, Terminate → terminated, outside
+      `kill-session` → gone, reused id gets a new uid, todo start (prompt `/exit`) → origin todo + ref,
+      failed start puts the todo back, restart keeps everything and imports nothing twice
+- [ ] Not done here (later steps): Supervisor tick (upkeep still runs on the page's poll), todos as parked
+      records, editable notes, history view, resume
+
 ### Out of scope for the MVP
 - Sessions started from a plain terminal (shell alias that uses the wrkpanel socket)
 - Browsing and resuming past sessions (`claude --resume`)

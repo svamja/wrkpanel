@@ -71,7 +71,8 @@ export function nextState(input: HookInput, current: Status | null): Next {
   }
 }
 
-function transcriptOf(input: HookInput): string | undefined {
+/** The hook's transcript path, if it looks like one. */
+export function transcriptOf(input: { transcript_path?: unknown }): string | undefined {
   const p = input.transcript_path;
   return typeof p === 'string' && isAbsolute(p) && p.endsWith('.jsonl') && !/[\u0000-\u001f]/.test(p) ? p : undefined;
 }

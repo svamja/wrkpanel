@@ -112,6 +112,17 @@
           }
         ]
       }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -s -m 2 -o /dev/null -H 'content-type: application/json' --data-binary @- \"$WRKPANEL_URL/api/hooks?id=$WRKPANEL_ID\" || true",
+            "timeout": 5
+          }
+        ]
+      }
     ]
   }
 }

@@ -4,13 +4,15 @@ import { homedir, platform } from 'node:os';
 import fastifyStatic from '@fastify/static';
 import websocket from '@fastify/websocket';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
-import { artifactsOf, listArtifacts, syncAll, syncSessions } from './artifacts.js';
+import { artifactsOf, listArtifacts } from './artifacts.js';
 import { bridge, killAllAttach } from './attach.js';
-import { DEV, DEV_PORT, HOST, ID_RE, PORT, WEB_DIR } from './config.js';
-import { addProject, listProjects, removeProject } from './projects.js';
+import { DB_FILE, DEV, DEV_PORT, HOST, ID_RE, PORT, WEB_DIR } from './config.js';
+import { closeDb, db } from './db.js';
+import { addProject, isProject, listProjects, removeProject } from './projects.js';
+import { listEnded, onHook, reconcile, rename, sessionTodo, startSession, syncLive, syncOne, terminate, type StartInput } from './sessions.js';
 import { checkInterrupts, forget, handleHook } from './status.js';
 import { addTodo, listTodos, removeTodo, startTodo, updateTodo } from './todos.js';
-import { HttpError, assertId, createSession, getSessionTodo, init, killSession, listSessions, recentFolders, renameSession, type CreateInput, type Session } from './tmux.js';
+import { HttpError, assertId, init, listSessions, recentFolders, type Session } from './tmux.js';
 
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? 'warn' } });
 
@@ -60,19 +62,24 @@ app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
 
 await app.register(websocket, { options: { maxPayload: 1024 * 1024 } });
 
+/** Live sessions, with their records brought up to date (uid and todo filled in). */
+async function liveSessions(): Promise<Session[]> {
+  return reconcile(await listSessions());
+}
+
 /** The live session with this id, or undefined. */
 async function findSession(id: string): Promise<Session | undefined> {
-  return (await listSessions()).find((s) => s.id === id);
+  return (await liveSessions()).find((s) => s.id === id);
 }
 
 /**
- * Keep the artifact links of one session. Runs after each turn (Stop hook) and before Terminate, so
- * links are kept even when the page is never open while the session runs. Never throws.
+ * Keep the artifact links of one session after each turn (Stop hook), so links are kept even when the
+ * page is never open while the session runs. Never throws.
  */
-async function syncOne(id: string): Promise<void> {
+async function syncAfterTurn(id: string): Promise<void> {
   try {
     const s = await findSession(id);
-    if (s) await syncSessions([s]);
+    if (s) await syncOne(s);
   } catch (err) {
     app.log.warn(err);
   }
@@ -82,16 +89,16 @@ async function syncOne(id: string): Promise<void> {
 app.get('/api/sessions', async () => {
   const projects = listProjects();
   const paths = new Set(projects.map((p) => p.path));
-  const sessions = await checkInterrupts(await listSessions());
+  const sessions = await checkInterrupts(await liveSessions());
   try {
-    await syncAll(sessions);
+    await syncLive(sessions);
   } catch (err) {
     app.log.warn(err); // artifact links are extra: never fail the list over them
   }
   return {
     home: homedir(),
     projects,
-    sessions: sessions.map((s) => ({ ...s, artifacts: artifactsOf(s) })),
+    sessions: sessions.map((s) => ({ ...s, artifacts: artifactsOf(s.uid) })),
     todos: listTodos().filter((t) => paths.has(t.project)), // a removed project's todos wait in the file
     // Every artifact ever linked, with the folders it came from; the page puts each under its project.
     artifacts: listArtifacts(),
@@ -103,13 +110,19 @@ app.get<{ Params: { id: string } }>('/api/sessions/:id/artifacts', async (req) =
   assertId(req.params.id);
   const s = await findSession(req.params.id);
   if (!s) throw new HttpError(404, 'session not found');
-  await syncSessions([s]);
-  return { artifacts: artifactsOf(s) };
+  await syncOne(s);
+  return { artifacts: artifactsOf(s.uid) };
+});
+
+// Ended sessions (newest first), optionally only those in one project's folder. No page uses it yet.
+app.get<{ Querystring: { project?: string; limit?: string } }>('/api/history', async (req) => {
+  const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 500);
+  return { sessions: listEnded(req.query.project || undefined, limit) };
 });
 
 app.post('/api/sessions', async (req, reply) => {
-  const { name, cwd, continue: cont } = (req.body ?? {}) as CreateInput; // never `prompt`: only todos set that
-  const session = await createSession({ name, cwd, continue: cont });
+  const { name, cwd, continue: cont } = (req.body ?? {}) as StartInput; // never `prompt`: only todos set that
+  const session = await startSession({ name, cwd, continue: cont });
   forget(session.id); // an id can be reused after its old session ended
   return reply.code(201).send(session);
 });
@@ -119,28 +132,27 @@ app.post('/api/sessions', async (req, reply) => {
 app.post<{ Querystring: { id?: string } }>('/api/hooks', { bodyLimit: 64 * 1024 * 1024 }, async (req, reply) => {
   const id = req.query.id ?? '';
   await handleHook(id, req.body);
+  onHook(id, req.body); // the session record: conversation, transcript, exit hint
   // A turn ended: pick up the artifacts it published, in the background (the hook is waiting on us).
   const event = (req.body as { hook_event_name?: unknown } | null)?.hook_event_name;
-  if (event === 'Stop' || event === 'StopFailure') void syncOne(id);
+  if (event === 'Stop' || event === 'StopFailure') void syncAfterTurn(id);
   return reply.code(204).send();
 });
 
 app.patch<{ Params: { id: string }; Body: { name?: unknown } }>('/api/sessions/:id', async (req) => {
-  const name = await renameSession(req.params.id, req.body?.name);
+  const name = await rename(req.params.id, req.body?.name);
   return { id: req.params.id, name };
 });
 
 // The todo a session was started from (ⓘ on its card). 404 when it wasn't started from one.
 app.get<{ Params: { id: string } }>('/api/sessions/:id/todo', async (req) => {
-  const todo = await getSessionTodo(req.params.id);
+  const todo = await sessionTodo(req.params.id);
   if (!todo) throw new HttpError(404, 'session was not started from a todo');
   return todo;
 });
 
 app.delete<{ Params: { id: string } }>('/api/sessions/:id', async (req, reply) => {
-  assertId(req.params.id);
-  await syncOne(req.params.id); // its transcript path goes with the session
-  await killSession(req.params.id);
+  await terminate(req.params.id); // last artifact sync, kill, record ended
   return reply.code(204).send();
 });
 
@@ -158,7 +170,7 @@ type TodoBody = { project?: unknown; title?: unknown; text?: unknown };
 
 app.post<{ Body: TodoBody }>('/api/todos', async (req, reply) => {
   const project = req.body?.project;
-  if (typeof project !== 'string' || !listProjects().some((p) => p.path === project)) {
+  if (typeof project !== 'string' || !isProject(project)) {
     throw new HttpError(400, 'project must be one of your projects');
   }
   return reply.code(201).send(addTodo(project, req.body ?? {}));
@@ -230,6 +242,14 @@ async function main(): Promise<void> {
   }
 
   try {
+    db(); // opens the database; the first start imports the old JSON files
+    await liveSessions(); // records for sessions started before this one; end those that went away meanwhile
+  } catch (err) {
+    console.error(`wrkpanel: could not open ${DB_FILE}: ${(err as Error).message}`);
+    process.exit(1);
+  }
+
+  try {
     await app.listen({ host: HOST, port: PORT });
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
@@ -248,6 +268,7 @@ async function main(): Promise<void> {
   const shutdown = async () => {
     killAllAttach(); // detach views only; tmux sessions keep running
     await app.close();
+    closeDb();
     process.exit(0);
   };
   process.on('SIGINT', shutdown);

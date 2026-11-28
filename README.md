@@ -41,7 +41,7 @@ its sessions or project list.
 ## Using it
 
 - **Add project**: pick a folder (suggestions come from your recent Claude projects). Sessions are grouped
-  under their project. The list is kept in `~/.config/wrkpanel/projects.json` (`WRKPANEL_DATA` moves it).
+  under their project. The list is kept in `~/.config/wrkpanel/wrkpanel.db` (`WRKPANEL_DATA` moves it).
   **Remove** only drops it from wrkpanel; the folder and any running sessions are left alone, and those
   sessions show under **Other folders**.
 - **+ New session** in a project: give it a name. Tick "continue last conversation" to start with
@@ -50,7 +50,7 @@ its sessions or project list.
   project; click it to edit, ✕ to delete. **▶ Start** opens a new session named after the title, sends
   the title and note as Claude's first message, and moves the todo onto the session: an **ⓘ** on its
   card (and in the terminal bar) shows the original title and note. Todos are kept in
-  `~/.config/wrkpanel/todos.json` (max 12 KB each: the prompt goes through tmux, which refuses longer
+  `wrkpanel.db` (max 12 KB each: the prompt goes through tmux, which refuses longer
   commands). Removing a project keeps its todos; they show again if you add the folder back.
 - **Artifacts**: the claude.ai artifacts (pages and docs) a session published, updated, read or opened.
   A card shows **N artifacts** (click for the links) and the terminal bar an **Artifacts · N** button.
@@ -58,7 +58,7 @@ its sessions or project list.
   ever touched, latest first. It keeps growing after the sessions end, and an artifact shows once per
   project however many sessions touched it. Artifacts deleted with Claude's Artifact tool drop out.
   The links are read from each session's Claude transcript (after every turn, while the page is open, and
-  before Terminate) and kept in `~/.config/wrkpanel/artifacts.json`. Only sessions that report status
+  before Terminate, and once more when a session ends) and kept in `wrkpanel.db`. Only sessions that report status
   (started by wrkpanel since badges) have a transcript to read. Templates that Claude only looked at
   (Artifact types, quickstart) are not listed.
 - **Rename** with ✎ on a card (shows on hover) or in the terminal bar. Only the shown name changes; the
@@ -66,6 +66,14 @@ its sessions or project list.
 - **Back** or closing the tab detaches only that view. Claude keeps working.
 - **Terminate** runs `tmux kill-session`. Other open views show "Session ended".
 - You can also attach from a real terminal: `tmux -L wrkpanel attach -t wp-<name>`.
+- **Session records**: every session also gets a record in `wrkpanel.db` that outlives tmux: a stable uid
+  (`s-<hex>`, tmux option `@wp_uid`), name, folder, how it started (todo prompt included), every Claude
+  conversation it ran (one per `/clear`), and how it ended: `terminated`, `exited` (Claude quit, with its
+  reason) or `gone` (killed outside wrkpanel). Sessions started before records existed are adopted on the
+  next list. No page shows ended sessions yet; `GET /api/history[?project=<path>]` returns them.
+- **Data**: everything lives in one SQLite file, `~/.config/wrkpanel/wrkpanel.db` (Node's built-in
+  `node:sqlite`). The first start imports the old `projects.json`, `todos.json` and `artifacts.json`; they
+  are left in place and never read again.
 
 ### Keyboard and mouse
 
@@ -120,9 +128,12 @@ Anyone with a shell on your Mac as your user can still reach the port. That's th
 ```
 server/
   index.ts     HTTP + WebSocket routes, Origin/Host checks, static page, startup
-  tmux.ts      list / create / rename / kill sessions, binary lookup, folder suggestions
-  projects.ts  project list (JSON file in ~/.config/wrkpanel)
-  todos.ts     todos: parked sessions per project (JSON file), ▶ starts one
+  tmux.ts      tmux transport: list / create / rename / kill, binary lookup, folder suggestions
+  sessions.ts  session records: start, terminate, hooks, reconcile (adopt / end), history
+  db.ts        SQLite store (wrkpanel.db), migrations, one-time JSON import
+  projects.ts  project list
+  todos.ts     todos: parked sessions per project, ▶ starts one
+  artifacts.ts artifact links read from transcripts
   attach.ts    node-pty <-> WebSocket bridge
   status.ts    status badges: hook events -> state, interrupt / approval detection
   config.ts    port, socket name, paths
