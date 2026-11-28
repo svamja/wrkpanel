@@ -52,6 +52,15 @@ its sessions or project list.
   card (and in the terminal bar) shows the original title and note. Todos are kept in
   `~/.config/wrkpanel/todos.json` (max 12 KB each: the prompt goes through tmux, which refuses longer
   commands). Removing a project keeps its todos; they show again if you add the folder back.
+- **Artifacts**: the claude.ai artifacts (pages and docs) a session published, updated, read or opened.
+  A card shows **N artifacts** (click for the links) and the terminal bar an **Artifacts · N** button.
+  Each project has an **Artifacts** list under its sessions: every artifact any session in its folder
+  ever touched, latest first. It keeps growing after the sessions end, and an artifact shows once per
+  project however many sessions touched it. Artifacts deleted with Claude's Artifact tool drop out.
+  The links are read from each session's Claude transcript (after every turn, while the page is open, and
+  before Terminate) and kept in `~/.config/wrkpanel/artifacts.json`. Only sessions that report status
+  (started by wrkpanel since badges) have a transcript to read. Templates that Claude only looked at
+  (Artifact types, quickstart) are not listed.
 - **Rename** with ✎ on a card (shows on hover) or in the terminal bar. Only the shown name changes; the
   session id and its URL stay the same.
 - **Back** or closing the tab detaches only that view. Claude keeps working.

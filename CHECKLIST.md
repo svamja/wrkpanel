@@ -165,6 +165,32 @@ session). The **needs a browser check** items can only be confirmed by hand in a
 - [x] Tested headless: note with blank lines, quotes, tab and `#{…}` comes back exactly; empty note; rename
 - [ ] **Needs a browser check:** todo cards, the todo dialog, ▶ Start, ⓘ on card and terminal bar
 
+### 8. Artifact links
+- [x] `server/artifacts.ts` reads each session's transcript (and its `subagents/*.jsonl`) for calls to
+      `Artifact`, `ArtifactData`, `ArtifactComments` and the Claude Docs MCP tools, and takes the link from
+      the call's `input.url` or its result (`toolUseResult.url` / `read.url` / `file_read.url`, Docs
+      `frame.artifactUrl`). Quickstart, `list`, `type_url` and `from_url` are skipped (templates and sources)
+- [x] Incremental: each transcript is read from where the last read stopped (a half-written last line
+      waits); a restart reads them again from the start, which changes nothing in the file
+- [x] Kept in `artifacts.json`: one record per artifact with the cwds and sessions (`<id>@<created>`) that
+      touched it. Deduped by canonical URL, and by claude.ai's uuid when a result names it, so the
+      `claude.ai/artifact/<id>` and `claude.ai/code/artifact/<uuid>` forms merge. Latest title wins.
+      `delete` of the whole artifact hides it for good
+- [x] Synced on every list (`GET /api/sessions` returns `artifacts` per session and overall), on the Stop
+      hook, and before Terminate (the transcript path goes with the session).
+      `GET /api/sessions/:id/artifacts` (400 bad id, 404 unknown) for the terminal bar's 5 s poll
+- [x] Page: "N artifacts" chip on cards → dialog; "Artifacts · N" in the terminal bar; a collapsible
+      "Artifacts · N" list per project (stays open across refreshes). Grouped by the deepest project
+      holding each cwd, like sessions
+- [x] Fixed: `button { display: inline-flex }` beat the `hidden` attribute, so ⓘ showed in the terminal
+      bar for every session. `[hidden]` now wins
+- [x] Tested against all 75 local transcripts (6 artifacts found, all titled, no templates; 0.4 s first
+      read, 5 ms after), edge cases (URL forms merging, Docs create/edit/read, delete, rescans), and
+      headless on a separate socket/port/data dir: new publish mid-session, Stop hook with no page open,
+      a second session with the same links (no duplicates), Terminate keeps them on the project, restart
+- [x] Checked in headless Chrome: card chip, dialog, project list (light and dark), terminal bar count
+      updating while open
+
 ### Out of scope for the MVP
 - Sessions started from a plain terminal (shell alias that uses the wrkpanel socket)
 - Browsing and resuming past sessions (`claude --resume`)

@@ -4,12 +4,13 @@ import { homedir, platform } from 'node:os';
 import fastifyStatic from '@fastify/static';
 import websocket from '@fastify/websocket';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
+import { artifactsOf, listArtifacts, syncAll, syncSessions } from './artifacts.js';
 import { bridge, killAllAttach } from './attach.js';
 import { DEV, DEV_PORT, HOST, ID_RE, PORT, WEB_DIR } from './config.js';
 import { addProject, listProjects, removeProject } from './projects.js';
 import { checkInterrupts, forget, handleHook } from './status.js';
 import { addTodo, listTodos, removeTodo, startTodo, updateTodo } from './todos.js';
-import { HttpError, createSession, getSessionTodo, init, killSession, listSessions, recentFolders, renameSession, type CreateInput } from './tmux.js';
+import { HttpError, assertId, createSession, getSessionTodo, init, killSession, listSessions, recentFolders, renameSession, type CreateInput, type Session } from './tmux.js';
 
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? 'warn' } });
 
@@ -59,16 +60,51 @@ app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
 
 await app.register(websocket, { options: { maxPayload: 1024 * 1024 } });
 
-// One call fills the whole list page: projects, and the sessions and todos grouped under them.
+/** The live session with this id, or undefined. */
+async function findSession(id: string): Promise<Session | undefined> {
+  return (await listSessions()).find((s) => s.id === id);
+}
+
+/**
+ * Keep the artifact links of one session. Runs after each turn (Stop hook) and before Terminate, so
+ * links are kept even when the page is never open while the session runs. Never throws.
+ */
+async function syncOne(id: string): Promise<void> {
+  try {
+    const s = await findSession(id);
+    if (s) await syncSessions([s]);
+  } catch (err) {
+    app.log.warn(err);
+  }
+}
+
+// One call fills the whole list page: projects, and the sessions, todos and artifacts grouped under them.
 app.get('/api/sessions', async () => {
   const projects = listProjects();
   const paths = new Set(projects.map((p) => p.path));
+  const sessions = await checkInterrupts(await listSessions());
+  try {
+    await syncAll(sessions);
+  } catch (err) {
+    app.log.warn(err); // artifact links are extra: never fail the list over them
+  }
   return {
     home: homedir(),
     projects,
-    sessions: await checkInterrupts(await listSessions()),
+    sessions: sessions.map((s) => ({ ...s, artifacts: artifactsOf(s) })),
     todos: listTodos().filter((t) => paths.has(t.project)), // a removed project's todos wait in the file
+    // Every artifact ever linked, with the folders it came from; the page puts each under its project.
+    artifacts: listArtifacts(),
   };
+});
+
+// The terminal view's Artifacts button: this session's links, read fresh from its transcript.
+app.get<{ Params: { id: string } }>('/api/sessions/:id/artifacts', async (req) => {
+  assertId(req.params.id);
+  const s = await findSession(req.params.id);
+  if (!s) throw new HttpError(404, 'session not found');
+  await syncSessions([s]);
+  return { artifacts: artifactsOf(s) };
 });
 
 app.post('/api/sessions', async (req, reply) => {
@@ -81,7 +117,11 @@ app.post('/api/sessions', async (req, reply) => {
 // Claude Code hooks (claude-hooks.json) post their JSON input here. PostToolUse input includes the
 // tool's output, which can be large, hence the body limit.
 app.post<{ Querystring: { id?: string } }>('/api/hooks', { bodyLimit: 64 * 1024 * 1024 }, async (req, reply) => {
-  await handleHook(req.query.id ?? '', req.body);
+  const id = req.query.id ?? '';
+  await handleHook(id, req.body);
+  // A turn ended: pick up the artifacts it published, in the background (the hook is waiting on us).
+  const event = (req.body as { hook_event_name?: unknown } | null)?.hook_event_name;
+  if (event === 'Stop' || event === 'StopFailure') void syncOne(id);
   return reply.code(204).send();
 });
 
@@ -98,6 +138,8 @@ app.get<{ Params: { id: string } }>('/api/sessions/:id/todo', async (req) => {
 });
 
 app.delete<{ Params: { id: string } }>('/api/sessions/:id', async (req, reply) => {
+  assertId(req.params.id);
+  await syncOne(req.params.id); // its transcript path goes with the session
   await killSession(req.params.id);
   return reply.code(204).send();
 });

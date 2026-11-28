@@ -2,11 +2,13 @@ import { ClipboardAddon } from '@xterm/addon-clipboard';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal } from '@xterm/xterm';
-import { api, h, tildify } from './api';
-import { renameDialog, todoInfoDialog } from './dialogs';
+import { api, h, tildify, type Artifact } from './api';
+import { artifactsDialog, renameDialog, todoInfoDialog } from './dialogs';
 import { navigate, type Cleanup } from './main';
 
 const MAX_BACKOFF_MS = 5000;
+/** How often the Artifacts button re-reads the session's links (Claude may publish one any time). */
+const ARTIFACTS_MS = 5000;
 
 export function termView(root: HTMLElement, id: string): Cleanup {
   const title = h('span', { class: 'bar-name' }, id);
@@ -35,6 +37,21 @@ export function termView(root: HTMLElement, id: string): Cleanup {
     { class: 'icon', hidden: true, title: 'Started from a todo: show it', 'aria-label': 'Show the todo this session was started from', onclick: () => todoInfo.open(id) },
     'ⓘ',
   );
+
+  // Shown once the session has touched an artifact; the count follows the transcript.
+  let links: Artifact[] = [];
+  const artifacts = artifactsDialog();
+  artifacts.el.addEventListener('close', () => term.focus());
+  const artifactsBtn = h(
+    'button',
+    { class: 'quiet', hidden: true, title: 'claude.ai artifacts this session published, updated or read', onclick: () => artifacts.open(`Artifacts in ${title.textContent}`, links) },
+    'Artifacts',
+  );
+  function showArtifacts(list: Artifact[]): void {
+    links = list;
+    artifactsBtn.hidden = !list.length;
+    artifactsBtn.textContent = `Artifacts · ${list.length}`;
+  }
 
   const terminate = h(
     'button',
@@ -65,12 +82,14 @@ export function termView(root: HTMLElement, id: string): Cleanup {
         h('a', { class: 'button', href: '/', 'data-nav': true, title: 'Back to the list (session keeps running)' }, '← Back'),
         h('div', { class: 'bar-title' }, title, renameBtn, infoBtn, where),
         state,
+        artifactsBtn,
         terminate,
       ),
       h('div', { class: 'term-wrap' }, host, overlay),
     ),
     rename.el,
     todoInfo.el,
+    artifacts.el,
   );
 
   const term = new Terminal({
@@ -130,8 +149,21 @@ export function termView(root: HTMLElement, id: string): Cleanup {
   });
   ro.observe(host);
 
+  let artifactsTimer = 0;
+  function pollArtifacts(): void {
+    if (disposed || ended) return;
+    api
+      .sessionArtifacts(id)
+      .then((r) => !disposed && showArtifacts(r.artifacts))
+      .catch(() => {}) // a missing session shows as "ended" through the WebSocket
+      .finally(() => {
+        if (!disposed && !ended) artifactsTimer = window.setTimeout(pollArtifacts, ARTIFACTS_MS);
+      });
+  }
+
   function showEnded(): void {
     ended = true;
+    clearTimeout(artifactsTimer);
     state.textContent = 'ended';
     state.className = 'bar-state ended';
     terminate.disabled = true;
@@ -193,14 +225,17 @@ export function termView(root: HTMLElement, id: string): Cleanup {
       title.textContent = s.name;
       where.textContent = tildify(s.cwd, home);
       infoBtn.hidden = !s.todo;
+      showArtifacts(s.artifacts);
       document.title = `${s.name} · wrkpanel`;
       connect();
+      artifactsTimer = window.setTimeout(pollArtifacts, ARTIFACTS_MS);
     })
     .catch(() => connect());
 
   return () => {
     disposed = true;
     clearTimeout(retryTimer);
+    clearTimeout(artifactsTimer);
     ro.disconnect();
     ws?.close(1000, 'view closed'); // server kills this attach client; Claude keeps running
     term.dispose();

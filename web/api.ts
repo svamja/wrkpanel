@@ -8,6 +8,20 @@ export interface Session {
   status: Status | null;
   /** Started from a todo; api.sessionTodo() fetches it. */
   todo: boolean;
+  /** claude.ai artifacts this session published, updated, read or opened; latest first. */
+  artifacts: Artifact[];
+}
+
+/** A claude.ai artifact (page or doc) a session touched, read from its Claude transcript. */
+export interface Artifact {
+  url: string;
+  /** '' when no tool result named it. */
+  title: string;
+  /** Unix ms of the first and the latest tool call that touched it. */
+  first: number;
+  last: number;
+  /** Folders of the sessions that touched it: the page lists it under the project holding each. */
+  cwds: string[];
 }
 
 export interface Project {
@@ -54,7 +68,10 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
 }
 
 export const api = {
-  sessions: () => call<{ home: string; projects: Project[]; sessions: Session[]; todos: Todo[] }>('GET', '/api/sessions'),
+  sessions: () =>
+    call<{ home: string; projects: Project[]; sessions: Session[]; todos: Todo[]; artifacts: Artifact[] }>('GET', '/api/sessions'),
+  sessionArtifacts: (id: string) =>
+    call<{ artifacts: Artifact[] }>('GET', `/api/sessions/${encodeURIComponent(id)}/artifacts`),
   create: (name: string, cwd: string, cont: boolean) =>
     call<Session>('POST', '/api/sessions', { name, cwd, continue: cont }),
   rename: (id: string, name: string) =>
@@ -70,6 +87,23 @@ export const api = {
   kill: (id: string) => call<void>('DELETE', `/api/sessions/${encodeURIComponent(id)}`),
   folders: () => call<{ home: string; folders: string[] }>('GET', '/api/folders'),
 };
+
+/** "4s", "3m", "2h 5m", "1d 3h": time since a Unix-ms timestamp. */
+export function uptime(created: number): string {
+  const s = Math.max(0, Math.floor((Date.now() - created) / 1000));
+  const d = Math.floor(s / 86400);
+  const hr = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (d) return `${d}d ${hr}h`;
+  if (hr) return `${hr}h ${m}m`;
+  if (m) return `${m}m`;
+  return `${s}s`;
+}
+
+/** Shown name of an artifact: its title, else its link. */
+export function artifactName(a: Artifact): string {
+  return a.title || a.url.replace(/^https:\/\//, '');
+}
 
 export function tildify(path: string, home: string): string {
   return home && (path === home || path.startsWith(home + '/')) ? '~' + path.slice(home.length) : path;

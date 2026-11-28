@@ -29,6 +29,8 @@
 }
 
 * { box-sizing: border-box; }
+/* `display` on buttons would otherwise beat the hidden attribute (ⓘ and Artifacts in the terminal bar) */
+[hidden] { display: none !important; }
 html, body, #app { margin: 0; height: 100%; }
 body { background: var(--bg); }
 
@@ -177,6 +179,49 @@ button:disabled { opacity: 0.5; cursor: default; }
 .todo-info.empty-note { color: var(--muted); }
 .todo-start { position: relative; margin-left: auto; padding: 3px 10px; font-size: 12px; color: var(--accent); }
 .todo-start:hover { border-color: var(--accent); }
+
+/* ---------- artifact links ---------- */
+/* chip on a session card: sits above the stretched card link */
+.artifacts-chip {
+  position: relative;
+  margin-left: auto;
+  padding: 1px 8px;
+  font-size: 12px;
+  border-radius: 999px;
+  color: var(--muted);
+}
+.artifacts-chip:hover { color: var(--text); }
+.project-artifacts { margin-top: 10px; font-size: 13px; }
+.project-artifacts summary {
+  cursor: pointer;
+  color: var(--muted);
+  width: fit-content;
+  padding: 2px 0;
+  user-select: none;
+}
+.project-artifacts summary:hover { color: var(--text); }
+.project-artifacts .artifact-list {
+  margin-top: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  padding: 4px 0;
+}
+.artifact-list { list-style: none; margin: 0; padding: 0; }
+.artifact-list li { display: flex; align-items: baseline; gap: 12px; padding: 5px 14px; min-width: 0; }
+.artifact-list a {
+  color: var(--text);
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.artifact-list a:hover { color: var(--accent); text-decoration: underline; }
+.artifact-when { margin-left: auto; flex: none; font-size: 12px; color: var(--muted); }
+.artifact-dialog-body { max-height: 60vh; overflow: auto; margin: 0 -14px; font-size: 14px; }
+.artifact-dialog-body .empty-note { padding: 0 14px; }
+.empty-note { color: var(--muted); }
 
 /* ---------- dialog ---------- */
 .dialog {

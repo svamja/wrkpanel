@@ -1,20 +1,8 @@
-import { api, h, tildify, type Project, type Session, type Status, type Todo } from './api';
-import { addProjectDialog, newSessionDialog, renameDialog, todoDialog, todoInfoDialog } from './dialogs';
+import { api, h, tildify, uptime, type Artifact, type Project, type Session, type Status, type Todo } from './api';
+import { addProjectDialog, artifactList, artifactsDialog, newSessionDialog, renameDialog, todoDialog, todoInfoDialog } from './dialogs';
 import { navigate, type Cleanup } from './main';
 
 const REFRESH_MS = 2000;
-
-/** "4s", "3m", "2h 5m", "1d 3h": time since a Unix-ms timestamp. */
-function uptime(created: number): string {
-  const s = Math.max(0, Math.floor((Date.now() - created) / 1000));
-  const d = Math.floor(s / 86400);
-  const hr = Math.floor((s % 86400) / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  if (d) return `${d}d ${hr}h`;
-  if (hr) return `${hr}h ${m}m`;
-  if (m) return `${m}m`;
-  return `${s}s`;
-}
 
 function statusLabel(st: Status): string {
   if (st.state === 'working') return 'working';
@@ -42,6 +30,8 @@ interface Group {
   project: Project | null; // null: "Other folders", sessions outside every project
   sessions: Session[];
   todos: Todo[]; // always empty for "Other folders"
+  /** Every artifact a session in the project's folder ever touched (empty for "Other folders"). */
+  artifacts: Artifact[];
 }
 
 /** The project whose folder holds `cwd`; the deepest one wins when projects are nested. */
@@ -54,19 +44,34 @@ function projectOf(cwd: string, projects: Project[]): Project | null {
   return best;
 }
 
-function groupSessions(projects: Project[], sessions: Session[], todos: Todo[]): Group[] {
+/**
+ * The projects an artifact belongs to: the one holding each folder it was touched from. A link used
+ * from two projects shows in both, but only once in each.
+ */
+function artifactsByProject(projects: Project[], artifacts: Artifact[]): Map<string, Artifact[]> {
+  const by = new Map<string, Artifact[]>(projects.map((p) => [p.path, []]));
+  for (const a of artifacts) {
+    const paths = new Set(a.cwds.map((c) => projectOf(c, projects)?.path).filter((p): p is string => !!p));
+    for (const p of paths) by.get(p)!.push(a); // artifacts arrive latest first
+  }
+  return by;
+}
+
+function groupSessions(projects: Project[], sessions: Session[], todos: Todo[], artifacts: Artifact[]): Group[] {
   const byPath = new Map<string, Session[]>(projects.map((p) => [p.path, []]));
   const other: Session[] = [];
   for (const s of sessions) {
     const p = projectOf(s.cwd, projects);
     (p ? byPath.get(p.path)! : other).push(s);
   }
+  const arts = artifactsByProject(projects, artifacts);
   const groups: Group[] = projects.map((p) => ({
     project: p,
     sessions: byPath.get(p.path)!,
     todos: todos.filter((t) => t.project === p.path),
+    artifacts: arts.get(p.path)!,
   }));
-  if (other.length) groups.push({ project: null, sessions: other, todos: [] });
+  if (other.length) groups.push({ project: null, sessions: other, todos: [], artifacts: [] });
   return groups;
 }
 
@@ -79,6 +84,10 @@ interface Actions {
   editTodo: (p: Project, t: Todo) => void;
   removeTodo: (t: Todo) => void;
   startTodo: (t: Todo, button: HTMLButtonElement) => void;
+  artifacts: (s: Session) => void;
+  /** Whether a project's artifact list is expanded (kept across re-renders). */
+  artifactsOpen: (p: Project) => boolean;
+  setArtifactsOpen: (p: Project, open: boolean) => void;
 }
 
 function card(s: Session, home: string, project: Project | null, act: Actions): HTMLElement {
@@ -105,6 +114,13 @@ function card(s: Session, home: string, project: Project | null, act: Actions): 
       statusBadge(s.status),
       h('span', {}, `up ${uptime(s.created)}`),
       s.attached > 0 ? h('span', { class: 'badge' }, 'open elsewhere') : null,
+      s.artifacts.length
+        ? h(
+            'button',
+            { class: 'artifacts-chip', title: s.artifacts.map((a) => a.title || a.url).join('\n'), onclick: () => act.artifacts(s) },
+            s.artifacts.length === 1 ? '1 artifact' : `${s.artifacts.length} artifacts`,
+          )
+        : null,
     ),
   );
 }
@@ -127,6 +143,18 @@ function todoCard(t: Todo, p: Project, act: Actions): HTMLElement {
     t.text ? h('div', { class: 'todo-text' }, t.text) : null,
     h('div', { class: 'card-meta' }, h('span', { class: 'todo-tag' }, 'todo'), start),
   );
+}
+
+/** A project's artifacts: collapsed to one line, since the list only grows. */
+function projectArtifacts(p: Project, artifacts: Artifact[], act: Actions): HTMLElement {
+  const details = h(
+    'details',
+    { class: 'project-artifacts', open: act.artifactsOpen(p) },
+    h('summary', {}, `Artifacts · ${artifacts.length}`),
+    artifactList(artifacts),
+  );
+  details.addEventListener('toggle', () => act.setArtifactsOpen(p, details.open));
+  return details;
 }
 
 function group(g: Group, home: string, act: Actions): HTMLElement {
@@ -160,6 +188,7 @@ function group(g: Group, home: string, act: Actions): HTMLElement {
         ? [...g.sessions.map((s) => card(s, home, p, act)), ...(p ? g.todos.map((t) => todoCard(t, p, act)) : [])]
         : [h('div', { class: 'empty' }, 'No sessions running.')]),
     ),
+    p && g.artifacts.length ? projectArtifacts(p, g.artifacts, act) : null,
   );
 }
 
@@ -173,8 +202,13 @@ export function listView(root: HTMLElement): Cleanup {
   const rename = renameDialog(() => refreshNow());
   const todo = todoDialog(() => refreshNow());
   const todoInfo = todoInfoDialog();
+  const artifacts = artifactsDialog();
+  const openArtifacts = new Set<string>(); // project paths
 
   const act: Actions = {
+    artifacts: (s) => artifacts.open(`Artifacts in ${s.name}`, s.artifacts),
+    artifactsOpen: (p) => openArtifacts.has(p.path),
+    setArtifactsOpen: (p, open) => void (open ? openArtifacts.add(p.path) : openArtifacts.delete(p.path)),
     newSession: (p) => newSession.open(p),
     rename: (s) => rename.open(s.id, s.name),
     todoInfo: (s) => todoInfo.open(s.id),
@@ -230,6 +264,7 @@ export function listView(root: HTMLElement): Cleanup {
     rename.el,
     todo.el,
     todoInfo.el,
+    artifacts.el,
   );
 
   let alive = true;
@@ -245,7 +280,7 @@ export function listView(root: HTMLElement): Cleanup {
     }
     inflight = true;
     try {
-      const { home, projects, sessions, todos } = await api.sessions();
+      const { home, projects, sessions, todos, artifacts: links } = await api.sessions();
       if (!alive) return;
       status.textContent = '';
       status.className = 'status';
@@ -253,11 +288,12 @@ export function listView(root: HTMLElement): Cleanup {
       const key = JSON.stringify([
         projects.map((p) => p.path),
         todos.map((t) => [t.id, t.project, t.title, t.text]),
-        sessions.map((s) => [s.id, s.name, s.cwd, s.todo, s.attached > 0, uptime(s.created), s.status?.state, s.status?.detail, s.status && uptime(s.status.since)]),
+        sessions.map((s) => [s.id, s.name, s.cwd, s.todo, s.attached > 0, uptime(s.created), s.status?.state, s.status?.detail, s.status && uptime(s.status.since), s.artifacts.map((a) => [a.url, a.title])]),
+        links.map((a) => [a.url, a.title, a.cwds, uptime(a.last)]),
       ]);
       if (key !== lastKey) {
         lastKey = key;
-        const list = groupSessions(projects, sessions, todos);
+        const list = groupSessions(projects, sessions, todos, links);
         groups.replaceChildren(
           ...(list.length
             ? list.map((g) => group(g, home, act))
@@ -294,5 +330,6 @@ export function listView(root: HTMLElement): Cleanup {
     rename.el.remove();
     todo.el.remove();
     todoInfo.el.remove();
+    artifacts.el.remove();
   };
 }

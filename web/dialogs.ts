@@ -1,4 +1,4 @@
-import { api, h, tildify, type Project, type Todo } from './api';
+import { api, artifactName, h, tildify, uptime, type Artifact, type Project, type Todo } from './api';
 
 export interface FormDialog {
   el: HTMLDialogElement;
@@ -209,6 +209,39 @@ export function todoInfoDialog(): { el: HTMLDialogElement; open: (sessionId: str
           body.textContent = (err as Error).message;
           body.className = 'todo-info form-error';
         });
+    },
+  };
+}
+
+/** Links to artifacts, latest first; each opens claude.ai in a new tab. */
+export function artifactList(artifacts: Artifact[]): HTMLElement {
+  return h(
+    'ul',
+    { class: 'artifact-list' },
+    ...artifacts.map((a) =>
+      h(
+        'li',
+        {},
+        h('a', { href: a.url, target: '_blank', rel: 'noopener noreferrer', title: a.url }, artifactName(a)),
+        h('span', { class: 'artifact-when', title: new Date(a.last).toLocaleString() }, `${uptime(a.last)} ago`),
+      ),
+    ),
+  );
+}
+
+/** Read-only: a session's artifacts (the chip on its card, Artifacts in the terminal bar). */
+export function artifactsDialog(): { el: HTMLDialogElement; open: (title: string, artifacts: Artifact[]) => void } {
+  const title = h('h2', {});
+  const body = h('div', { class: 'artifact-dialog-body' });
+  const close = h('button', { type: 'button', class: 'primary', onclick: () => el.close() }, 'Close');
+  const el = h('dialog', { class: 'dialog' }, h('div', { class: 'form' }, title, body, h('div', { class: 'form-actions' }, close)));
+  return {
+    el,
+    open(text: string, artifacts: Artifact[]) {
+      title.textContent = text;
+      body.replaceChildren(artifacts.length ? artifactList(artifacts) : h('div', { class: 'empty-note' }, 'No artifacts yet.'));
+      el.showModal();
+      close.focus();
     },
   };
 }
