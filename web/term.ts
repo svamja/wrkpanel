@@ -62,7 +62,14 @@ export function termView(root: HTMLElement, id: string): Cleanup {
   const fit = new FitAddon();
   term.loadAddon(fit);
   term.loadAddon(new WebLinksAddon());
-  term.loadAddon(new ClipboardAddon()); // OSC 52 from tmux copy-mode -> system clipboard
+  // OSC 52 from tmux copy-mode -> system clipboard. tmux sends an empty selection (`ESC]52;;<b64>`),
+  // which the default provider ignores (it only accepts "c"), so treat every selection as the clipboard.
+  term.loadAddon(
+    new ClipboardAddon(undefined, {
+      readText: (sel) => (sel === 'c' ? navigator.clipboard.readText() : Promise.resolve('')),
+      writeText: (_sel, text) => navigator.clipboard.writeText(text),
+    }),
+  );
   term.open(host);
   fit.fit();
   term.focus();
