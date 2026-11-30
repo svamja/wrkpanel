@@ -7,7 +7,7 @@ export const SEED_TYPES: { name: string; mode: string; isDefault: boolean; instr
   {
     name: 'Goal (fire and forget)',
     mode: 'auto',
-    isDefault: true,
+    isDefault: false,
     instructions: [
       'Work on this to completion without stopping to ask me questions. When something is unclear, choose',
       'the most reasonable option, note it, and keep going. Check your work (build, typecheck, tests) before',
@@ -18,7 +18,7 @@ export const SEED_TYPES: { name: string; mode: string; isDefault: boolean; instr
   {
     name: 'Goal (plan, review, push)',
     mode: 'plan',
-    isDefault: false,
+    isDefault: true,
     instructions: [
       '1. Explore the code and write a plan; wait for my approval.',
       '2. Implement it.',

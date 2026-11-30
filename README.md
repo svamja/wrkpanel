@@ -70,8 +70,8 @@ its sessions or project list.
   type's instructions after the title and note when it starts, and starts Claude in the type's mode
   (`--permission-mode plan`, `auto` or `acceptEdits`, or as usual). **Todo types** (top of the page)
   lists them: click one to edit it, **+ New type** adds one, ★ picks the type new todos get (★ on
-  **None**: new todos get no type). The first start seeds five: Goal (fire and forget) ★ (auto mode),
-  Goal (plan, review, push) (plan mode), Grilling session, Plan (plan mode) and Artifact creation. They
+  **None**: new todos get no type). The first start seeds five: Goal (fire and forget) (auto mode),
+  Goal (plan, review, push) ★ (plan mode), Grilling session, Plan (plan mode) and Artifact creation. They
   are ordinary types after that: edit or delete them as you like. A todo keeps only which type it has,
   so editing a type changes the todos not started yet; a started session keeps what it was sent (its
   card shows the type, ⓘ the instructions). Deleting a type moves its todos to None. The type's

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- New installs make Goal (plan, review, push) the default todo type instead of Goal (fire and forget).
+  Existing databases keep their current default.
+
 ## 0.1.0 — 2026-11-28
 
 First public release.
