@@ -52,6 +52,8 @@ export interface Todo {
   /** Its todo type's id, or null for none. */
   type: string | null;
   typeName: string | null;
+  /** Stays on the list after ▶ Start, so it can start more sessions. */
+  recurring: boolean;
 }
 
 /** `claude --permission-mode` a todo type starts Claude in; '' = as usual. */
@@ -144,9 +146,10 @@ export const api = {
   addProject: (path: string) => call<Project>('POST', '/api/projects', { path }),
   removeProject: (path: string) => call<void>('DELETE', `/api/projects?path=${encodeURIComponent(path)}`),
   /** `type`: a todo type's id, '' for none; undefined: the default type (add) or the todo's own (update). */
-  addTodo: (project: string, title: string, text: string, type?: string) => call<Todo>('POST', '/api/todos', { project, title, text, type }),
-  updateTodo: (id: string, title: string, text: string, type?: string) =>
-    call<Todo>('PATCH', `/api/todos/${encodeURIComponent(id)}`, { title, text, type }),
+  addTodo: (project: string, title: string, text: string, type?: string, recurring?: boolean) =>
+    call<Todo>('POST', '/api/todos', { project, title, text, type, recurring }),
+  updateTodo: (id: string, title: string, text: string, type?: string, recurring?: boolean) =>
+    call<Todo>('PATCH', `/api/todos/${encodeURIComponent(id)}`, { title, text, type, recurring }),
   removeTodo: (id: string) => call<void>('DELETE', `/api/todos/${encodeURIComponent(id)}`),
   startTodo: (id: string) => call<Session>('POST', `/api/todos/${encodeURIComponent(id)}/start`),
   sessionTodo: (id: string) => call<StartedTodo>('GET', `/api/sessions/${encodeURIComponent(id)}/todo`),

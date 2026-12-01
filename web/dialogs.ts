@@ -156,18 +156,24 @@ export function todoDialog(onSaved: () => void): {
   const text = h('textarea', { name: 'text', rows: '8', placeholder: 'Details for Claude: what to do, where to look, how to check it' });
   const type = h('select', { name: 'type' });
   const hint = h('div', { class: 'type-hint' });
+  const recurring = h('input', { type: 'checkbox', name: 'recurring' });
   let project: Project | null = null;
   let editing: Todo | null = null;
   let types: TodoType[] | null = null; // null until fetched: the server picks (default, or the todo's own)
   const d = formDialog({
     submit: 'Save',
     alt: '▶ Save & Start',
-    fields: [h('label', {}, 'Title', title), h('label', {}, 'Type', type, hint), h('label', {}, 'Note', text)],
+    fields: [
+      h('label', {}, 'Title', title),
+      h('label', {}, 'Type', type, hint),
+      h('label', {}, 'Note', text),
+      h('label', { class: 'check', title: 'Each ▶ Start opens a new session and the todo stays here' }, recurring, '↻ Recurring: keep this todo after starting it'),
+    ],
     async onSubmit(close, start) {
       const t = types ? type.value : undefined;
       let saved: Todo | null = null;
-      if (editing) saved = await api.updateTodo(editing.id, title.value, text.value, t);
-      else if (project) saved = await api.addTodo(project.path, title.value, text.value, t);
+      if (editing) saved = await api.updateTodo(editing.id, title.value, text.value, t, recurring.checked);
+      else if (project) saved = await api.addTodo(project.path, title.value, text.value, t, recurring.checked);
       if (!saved) return;
       editing = saved; // a failed start below leaves it saved: pressing again updates, not adds
       if (start) {
@@ -221,6 +227,7 @@ export function todoDialog(onSaved: () => void): {
         // after open(): form.reset() would clear them
         title.value = todo.title;
         text.value = todo.text;
+        recurring.checked = todo.recurring;
       }
       const n = ++seq;
       api

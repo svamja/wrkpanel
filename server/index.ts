@@ -179,7 +179,7 @@ app.delete<{ Querystring: { path?: string } }>('/api/projects', async (req, repl
   return reply.code(204).send();
 });
 
-type TodoBody = { project?: unknown; title?: unknown; text?: unknown; type?: unknown };
+type TodoBody = { project?: unknown; title?: unknown; text?: unknown; type?: unknown; recurring?: unknown };
 
 app.post<{ Body: TodoBody }>('/api/todos', async (req, reply) => {
   const project = req.body?.project;
@@ -196,7 +196,7 @@ app.delete<{ Params: { id: string } }>('/api/todos/:id', async (req, reply) => {
   return reply.code(204).send();
 });
 
-// ▶: start a session from the todo (todo text = first prompt); the todo is removed.
+// ▶: start a session from the todo (todo text = first prompt); the todo is removed, unless it is recurring.
 app.post<{ Params: { id: string } }>('/api/todos/:id/start', async (req, reply) => {
   const session = await startTodo(req.params.id);
   forget(session.id);

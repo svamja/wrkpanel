@@ -66,6 +66,8 @@ its sessions or project list.
   card (and in the terminal bar) shows the original title and note. Todos are kept in
   `wrkpanel.db` (max 12 KB each: the prompt goes through tmux, which refuses longer
   commands). Removing a project keeps its todos; they show again if you add the folder back.
+  Tick **Recurring** in a todo's dialog to keep it after **▶ Start** (its card shows **↻**): each start
+  opens a new session from it, for work you run again and again.
 - **Todo types**: prebuilt instructions that go with a todo. A todo's **Type** (in its dialog) adds the
   type's instructions after the title and note when it starts, and starts Claude in the type's mode
   (`--permission-mode plan`, `auto` or `acceptEdits`, or as usual). **Todo types** (top of the page)

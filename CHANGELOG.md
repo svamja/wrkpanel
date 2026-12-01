@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Recurring todos: tick **Recurring** in the todo dialog and **▶ Start** leaves the todo in place (↻ on
+  its card), so it can start more sessions.
 - New installs make Goal (plan, review, push) the default todo type instead of Goal (fire and forget).
   Existing databases keep their current default.
 

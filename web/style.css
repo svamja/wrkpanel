@@ -169,6 +169,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 .card:has(> .todo-text) { display: flex; flex-direction: column; }
 .card:has(> .todo-text) .card-meta { margin-top: auto; padding-top: 10px; }
 .todo-tag { border: 1px dashed var(--line); border-radius: 999px; padding: 1px 8px; }
+/* ↻ before a recurring todo's title (▶ Start leaves the todo in place); above the card link, for its tooltip */
+.todo .recurring { position: relative; flex: none; color: var(--accent); font-size: 15px; line-height: 1; cursor: help; }
 /* A todo's type (on the todo card, and on the session it started) */
 .type-tag {
   border: 1px solid var(--line);

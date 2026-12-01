@@ -170,7 +170,11 @@ function card(s: Session, home: string, project: Project | null, act: Actions): 
 
 /** A parked session: click to edit, ▶ to start it as a new session with the note as the first prompt. */
 function todoCard(t: Todo, p: Project, act: Actions): HTMLElement {
-  const start = h('button', { class: 'todo-start', title: 'Start a session with this todo as the first prompt' }, '▶ Start');
+  const start = h(
+    'button',
+    { class: 'todo-start', title: `Start a session with this todo as the first prompt${t.recurring ? ' (the todo stays: it is recurring)' : ''}` },
+    '▶ Start',
+  );
   start.addEventListener('click', () => act.startTodo(t, start));
   return h(
     'div',
@@ -180,6 +184,9 @@ function todoCard(t: Todo, p: Project, act: Actions): HTMLElement {
     h(
       'div',
       { class: 'card-top' },
+      t.recurring
+        ? h('span', { class: 'recurring', role: 'img', title: 'Recurring: stays here after you start it', 'aria-label': 'Recurring todo' }, '↻')
+        : null,
       h('div', { class: 'card-name' }, t.title),
       h('button', { class: 'icon', title: 'Delete todo', 'aria-label': `Delete todo ${t.title}`, onclick: () => act.removeTodo(t) }, '✕'),
     ),
@@ -472,7 +479,8 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
       button.disabled = true;
       try {
         await api.startTodo(t.id);
-        refreshNow(); // the todo is now a running session's card; clicking it opens the session
+        if (t.recurring) button.disabled = false; // the card stays, for the next start
+        refreshNow(); // the session's card goes first; clicking it opens the session
       } catch (err) {
         button.disabled = false;
         alert(`Start failed: ${(err as Error).message}`);
@@ -551,7 +559,7 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
       // Re-render only when something visible changed (keeps hover/focus stable), but uptime ticks.
       const key = JSON.stringify([
         projects.map((p) => p.path),
-        todos.map((t) => [t.id, t.project, t.title, t.text, t.pos, t.typeName]),
+        todos.map((t) => [t.id, t.project, t.title, t.text, t.pos, t.typeName, t.recurring]),
         sessions.map((s) => [s.id, s.uid, s.pos, s.name, s.cwd, s.todo, s.todoType, s.attached, uptime(s.created), s.status?.state, s.status?.detail, s.status && uptime(s.status.since), s.artifacts.map((a) => [a.url, a.title])]),
         links.map((a) => [a.url, a.title, a.cwds, uptime(a.last)]),
         ended && [ended.total, ended.sessions.map((s) => [s.uid, s.name, s.endReason, uptime(s.ended), s.artifacts.map((a) => [a.url, a.title]), s.conversations.length])],

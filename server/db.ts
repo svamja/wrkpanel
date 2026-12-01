@@ -126,6 +126,8 @@ const COLUMNS: { table: string; column: string; def: string; fill?: string }[] =
   { table: 'todos', column: 'pos', def: 'REAL NOT NULL DEFAULT 0', fill: 'UPDATE todos SET pos = created' },
   // A todo's type (todo_types.id); NULL = none. Todos from before types have none.
   { table: 'todos', column: 'type', def: 'TEXT' },
+  // A recurring todo stays after ▶ Start, so it can start more sessions. Todos from before stay one-shot.
+  { table: 'todos', column: 'recurring', def: 'INTEGER NOT NULL DEFAULT 0' },
   // The type a started todo had, as sent: its name, instructions and start mode. NULL = none.
   { table: 'sessions', column: 'type_name', def: 'TEXT' },
   { table: 'sessions', column: 'type_text', def: 'TEXT' },
