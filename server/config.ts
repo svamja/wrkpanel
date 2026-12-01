@@ -14,7 +14,7 @@ function findRoot(): string {
 }
 
 export const ROOT = findRoot();
-export const PORT = Number(process.env.WRKPANEL_PORT ?? 7777);
+export const PORT = Number(process.env.WRKPANEL_PORT ?? 8855);
 export const HOST = '127.0.0.1';
 /** tmux socket name. Override only for testing, so a test server never touches your real sessions. */
 export const SOCKET = process.env.WRKPANEL_SOCKET || 'wrkpanel';

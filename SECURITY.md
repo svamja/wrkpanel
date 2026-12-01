@@ -22,5 +22,5 @@ wrkpanel is built to be reached only from the same machine, by the same user. Th
 - Anything that lets a request reach a session it shouldn't
 
 Out of scope: someone who already has a shell as your user (they can run tmux directly), and exposing
-port 7777 to a network yourself (tunnels, port forwards, `0.0.0.0` proxies). wrkpanel has no login, and
+port 8855 to a network yourself (tunnels, port forwards, `0.0.0.0` proxies). wrkpanel has no login, and
 it says so.

@@ -14,14 +14,14 @@ stops Claude.
 ```sh
 git clone https://github.com/svamja/wrkpanel && cd wrkpanel
 npm install
-npm start          # builds, starts on http://localhost:7777 and opens the browser
+npm start          # builds, starts on http://localhost:8855 and opens the browser
 ```
 
 ```
 browser (xterm.js) ──WebSocket──▶ wrkpanel server (Node) ──node-pty──▶ tmux attach ──▶ tmux -L wrkpanel ──▶ claude
 ```
 
-No login: it listens on `127.0.0.1:7777` only. Read [Trust model](#trust-model) before you change that.
+No login: it listens on `127.0.0.1:8855` only. Read [Trust model](#trust-model) before you change that.
 
 wrkpanel is an independent project, not made by or affiliated with Anthropic.
 
@@ -38,7 +38,7 @@ wrkpanel is an independent project, not made by or affiliated with Anthropic.
 
 | Script | Does |
 | --- | --- |
-| `npm run dev` | Server with auto-reload on :7777 + Vite dev page on http://localhost:5173 |
+| `npm run dev` | Server with auto-reload on :8855 + Vite dev page on http://localhost:5173 |
 | `npm run build` | Build page to `dist/web` and server to `dist/server` |
 | `npm run serve` | Start the built server without opening a browser |
 | `npm run typecheck` | Typecheck server and page |
@@ -154,7 +154,7 @@ fallbacks stop working and a badge can stay on "working" after an Esc until your
 
 ## Trust model
 
-In plain words: **anyone who can reach port 7777 as you can type into your Claude sessions**, and Claude
+In plain words: **anyone who can reach port 8855 as you can type into your Claude sessions**, and Claude
 can run commands on your machine. wrkpanel only listens on `127.0.0.1` and checks every request so
 that other websites in your browser can't get in. Don't expose it: no tunnels (ngrok, Cloudflare
 Tunnel), no SSH port forwards for others, no reverse proxy on `0.0.0.0`. Remote access would need a
@@ -163,7 +163,7 @@ login, which wrkpanel doesn't have.
 The details:
 
 - Binds `127.0.0.1` only.
-- Every request must carry `Host: localhost:7777` (or `127.0.0.1:7777`), which blocks DNS rebinding.
+- Every request must carry `Host: localhost:8855` (or `127.0.0.1:8855`), which blocks DNS rebinding.
 - A request with an `Origin` header must come from that same origin, and WebSocket upgrades and
   POST/DELETE must send one. Other websites open in your browser can't read sessions or type into them.
 - `POST /api/hooks` is the one mutating request allowed without `Origin`, because curl sends none. A browser
@@ -195,8 +195,8 @@ When you file a bug, include `claude --version`.
 - **`posix_spawnp failed`** when opening a session: node-pty's `spawn-helper` lost its execute bit. Run
   `npm install` again (its postinstall fixes it), or
   `chmod +x node_modules/node-pty/prebuilds/*/spawn-helper`.
-- **`port 7777 is already in use`**: wrkpanel is probably already running. Open
-  http://localhost:7777, or start a second one with `WRKPANEL_PORT=7778 npm start`.
+- **`port 8855 is already in use`**: wrkpanel is probably already running. Open
+  http://localhost:8855, or start a second one with `WRKPANEL_PORT=8856 npm start`.
 - **`tmux … is too old`**: wrkpanel needs tmux 3.2 or newer (`brew upgrade tmux`).
 - **`claude (Claude Code CLI) was not found`**: make sure `command -v claude` prints a path in the shell
   you start wrkpanel from.

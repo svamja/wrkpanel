@@ -1,8 +1,8 @@
 import { defineConfig } from 'vite';
 
-// Dev: Vite serves the page on :5173 and proxies API + WebSocket to the wrkpanel server on :7777 (or $WRKPANEL_PORT).
+// Dev: Vite serves the page on :5173 and proxies API + WebSocket to the wrkpanel server on :8855 (or $WRKPANEL_PORT).
 // Host/Origin are passed through unchanged; the server allow-lists localhost:5173 outside production.
-const server = `127.0.0.1:${process.env.WRKPANEL_PORT ?? 7777}`;
+const server = `127.0.0.1:${process.env.WRKPANEL_PORT ?? 8855}`;
 
 export default defineConfig({
   root: 'web',

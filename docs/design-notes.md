@@ -18,7 +18,7 @@ Why wrkpanel works the way it does. The [README](../README.md) says what it does
 | Session id | `wp-<slug>`, must match `^wp-[a-z0-9-]{1,40}$` |
 | Session user options | `@wp_name`, `@wp_cwd` |
 | Env var in each session | `WRKPANEL_ID=wp-<slug>` |
-| Port / bind | `127.0.0.1:7777` |
+| Port / bind | `127.0.0.1:8855` |
 
 ## Findings
 
@@ -41,7 +41,7 @@ the code looks the way it does.
    plus `@xterm/addon-clipboard` (OSC 52).
 7. **Shift+Enter.** Send `ESC CR` (`\x1b\r`) from `attachCustomKeyEventHandler`. `extended-keys` needs tmux ≥ 3.2
    and `terminal-features 'xterm*:extkeys'`.
-8. **Dev mode origin.** Vite's dev server (`:5173`) proxies `/api` and `/ws` to `:7777`; the Origin/Host
+8. **Dev mode origin.** Vite's dev server (`:5173`) proxies `/api` and `/ws` to `:8855`; the Origin/Host
    allow-list also accepts `localhost:5173` when not in production.
 9. **Hooks per session.** `--settings` keeps badge hooks out of every non-wrkpanel Claude session.
 10. **Use current xterm package names**: `@xterm/xterm`, `@xterm/addon-fit`, `@xterm/addon-web-links`.
