@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 — 2026-12-02
 
+- **The default port is now 8855** (was 7777). Open http://localhost:8855, or keep the old port with
+  `WRKPANEL_PORT=7777 npm start`.
 - Appearance (◐ on the list page and in the terminal bar): terminal color presets that follow the
   system's dark or light setting (wrkpanel Dark and Light, Warm Graphite, Solarized Dark and Light),
   font size and cursor style, previewed live. New sessions start Claude Code with a theme that matches
@@ -14,6 +16,9 @@
   its card), so it can start more sessions.
 - New installs make Goal (plan, review, push) the default todo type instead of Goal (fire and forget).
   Existing databases keep their current default.
+- Session cards: a terminal icon with ×N shows how many terminals have the session open (wrkpanel tabs
+  and real terminals alike), instead of "open elsewhere". The status pill no longer shows how long; its
+  tooltip does. Pills don't wrap inside.
 
 ## 0.1.0 — 2026-11-28
 
