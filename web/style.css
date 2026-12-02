@@ -470,3 +470,53 @@ button.type-open:focus-visible { outline: 2px solid var(--accent); }
   .list-head:has(.usage) { flex-wrap: wrap; row-gap: 10px; }
   .list-head .usage { order: 3; margin: 0; }
 }
+
+/* ---------- appearance ---------- */
+.appearance-dialog { width: min(600px, calc(100vw - 32px)); }
+/* Lighter than other dialogs: in a session tab the terminal behind it is the preview. */
+.appearance-dialog::backdrop { background: rgb(0 0 0 / 0.12); }
+.preset-lists { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 520px) { .preset-lists { grid-template-columns: minmax(0, 1fr); } }
+.preset-list { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.preset-list legend { font-size: 13px; color: var(--muted); padding: 0; margin-bottom: 6px; }
+.form label.preset-option {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 14px;
+  cursor: pointer;
+}
+.form label.preset-option:hover { border-color: var(--muted); }
+.form label.preset-option:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.preset-option input { margin: 0; accent-color: var(--accent); }
+.preset-swatch { display: contents; }
+.preset-aa {
+  grid-column: 3;
+  grid-row: 1;
+  font: 600 11px Menlo, 'SF Mono', monospace;
+  padding: 2px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+}
+.preset-strip { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(16, 1fr); height: 8px; border-radius: 3px; overflow: hidden; }
+.preset-strip i { display: block; }
+.form-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.form-row label:not(.check) { flex: 1 1 140px; }
+.form-row label.check { padding-bottom: 9px; }
+.appearance-sample {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  font-family: Menlo, 'SF Mono', Monaco, 'Cascadia Mono', monospace;
+  line-height: 1.25;
+  overflow-x: auto;
+}
+.sample-cursor { display: inline-block; width: 1ch; background: var(--cursor); }
+.sample-cursor.bar { background: linear-gradient(90deg, var(--cursor) 0 2px, transparent 2px); }
+.sample-cursor.underline { background: linear-gradient(0deg, var(--cursor) 0 2px, transparent 2px); }

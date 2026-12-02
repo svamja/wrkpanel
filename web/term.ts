@@ -2,8 +2,9 @@ import { ClipboardAddon } from '@xterm/addon-clipboard';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal } from '@xterm/xterm';
-import { api, h, tildify, type Artifact } from './api';
-import { artifactsDialog, renameDialog, todoInfoDialog } from './dialogs';
+import { api, h, tildify, type Appearance, type Artifact } from './api';
+import { appearanceDialog, artifactsDialog, renameDialog, todoInfoDialog } from './dialogs';
+import { cachedAppearance, loadAppearance, onAppearanceChange, terminalOptions } from './themes';
 import { closeTab, type Cleanup } from './main';
 
 const MAX_BACKOFF_MS = 5000;
@@ -57,6 +58,15 @@ export function termView(root: HTMLElement, id: string): Cleanup {
     artifactsBtn.textContent = `Artifacts · ${list.length}`;
   }
 
+  // Appearance: changes repaint this terminal as you make them; Cancel puts the saved look back.
+  const appearance = appearanceDialog({ onPreview: (a) => applyAppearance(a) });
+  appearance.el.addEventListener('close', () => term.focus());
+  const appearanceBtn = h(
+    'button',
+    { class: 'icon', title: 'Appearance: terminal colors, font and cursor', 'aria-label': 'Appearance', onclick: () => appearance.open() },
+    '◐',
+  );
+
   const terminate = h(
     'button',
     {
@@ -76,36 +86,39 @@ export function termView(root: HTMLElement, id: string): Cleanup {
     'Terminate',
   );
 
-  root.append(
+  const session = h(
+    'main',
+    { class: 'session' },
     h(
-      'main',
-      { class: 'session' },
-      h(
-        'header',
-        { class: 'bar' },
-        h('div', { class: 'bar-title' }, title, renameBtn, infoBtn, where),
-        state,
-        artifactsBtn,
-        terminate,
-        h('button', { class: 'icon close', title: 'Close tab (session keeps running)', 'aria-label': 'Close tab', onclick: closeTab }, '✕'),
-      ),
-      h('div', { class: 'term-wrap' }, host, overlay),
+      'header',
+      { class: 'bar' },
+      h('div', { class: 'bar-title' }, title, renameBtn, infoBtn, where),
+      state,
+      artifactsBtn,
+      appearanceBtn,
+      terminate,
+      h('button', { class: 'icon close', title: 'Close tab (session keeps running)', 'aria-label': 'Close tab', onclick: closeTab }, '✕'),
     ),
-    rename.el,
-    todoInfo.el,
-    artifacts.el,
+    h('div', { class: 'term-wrap' }, host, overlay),
   );
+  root.append(session, rename.el, todoInfo.el, artifacts.el, appearance.el);
 
+  // Colors, font size and cursor come from the Appearance (themes.ts): the cached one at once, then the
+  // saved one from the server, then whatever another tab saves or the system's dark/light switch.
+  const initial = terminalOptions(cachedAppearance());
   const term = new Terminal({
     fontFamily: 'Menlo, "SF Mono", Monaco, "Cascadia Mono", monospace',
-    fontSize: 13,
-    cursorBlink: true,
+    ...initial,
     allowProposedApi: true,
     macOptionIsMeta: true, // Option+key sends Meta (Claude uses Meta+Enter etc.)
     macOptionClickForcesSelection: true, // Option+drag selects text even while tmux has the mouse
     scrollback: 1000,
-    theme: { background: '#1a1a1a', foreground: '#e6e6e6', cursor: '#d97757', selectionBackground: '#d9775766' },
+    // A running session keeps the Claude theme it started with; when the terminal then switches between
+    // dark and light (the system did, or another preset was saved), its colors would be too faint on the
+    // new background. Colors under 3:1 against their background are adjusted until they reach it.
+    minimumContrastRatio: 3,
   });
+  session.style.setProperty('--term-bg', initial.theme.background!);
   const fit = new FitAddon();
   term.loadAddon(fit);
   term.loadAddon(new WebLinksAddon());
@@ -143,6 +156,25 @@ export function termView(root: HTMLElement, id: string): Cleanup {
 
   term.onData((d) => send({ t: 'in', d }));
   term.onResize(({ cols, rows }) => send({ t: 'resize', cols, rows }));
+
+  function applyAppearance(a: Appearance): void {
+    const o = terminalOptions(a);
+    term.options.theme = o.theme;
+    term.options.cursorStyle = o.cursorStyle;
+    term.options.cursorBlink = o.cursorBlink;
+    session.style.setProperty('--term-bg', o.theme.background!);
+    if (term.options.fontSize !== o.fontSize) {
+      term.options.fontSize = o.fontSize;
+      try {
+        fit.fit(); // new cell size: new cols/rows, sent on to tmux by onResize
+      } catch {
+        /* hidden */
+      }
+    }
+  }
+  void loadAppearance().then((a) => !disposed && applyAppearance(a));
+  // Not while the dialog is open: it shows what is being previewed, not what another tab saved.
+  const stopAppearance = onAppearanceChange((a) => !appearance.el.open && applyAppearance(a));
 
   const ro = new ResizeObserver(() => {
     try {
@@ -251,6 +283,7 @@ export function termView(root: HTMLElement, id: string): Cleanup {
     clearTimeout(retryTimer);
     clearTimeout(artifactsTimer);
     document.removeEventListener('visibilitychange', onVisibility);
+    stopAppearance();
     ro.disconnect();
     ws?.close(1000, 'view closed'); // server kills this attach client; Claude keeps running
     term.dispose();

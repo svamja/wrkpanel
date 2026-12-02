@@ -113,6 +113,27 @@ export interface Status {
   since: number;
 }
 
+export type Scheme = 'dark' | 'light';
+
+/** How session tabs draw the terminal, and Claude's theme for new sessions (server/settings.ts). */
+export interface Appearance {
+  /** Which preset the terminal uses: the one matching the system, or always the dark or the light one. */
+  mode: 'system' | Scheme;
+  /** Preset ids (themes.ts). */
+  dark: string;
+  light: string;
+  /** match: Claude's dark/light theme; palette: its dark-ansi/light-ansi theme; own: your own /theme. */
+  claude: 'match' | 'palette' | 'own';
+  fontSize: number;
+  cursor: 'block' | 'bar' | 'underline';
+  blink: boolean;
+}
+
+/** Whether the system is dark or light. Sent when starting a session, for Claude's theme. */
+export function systemScheme(): Scheme {
+  return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
 async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
   const res = await fetch(url, {
     method,
@@ -140,7 +161,7 @@ export const api = {
   sessionArtifacts: (id: string) =>
     call<{ artifacts: Artifact[] }>('GET', `/api/sessions/${encodeURIComponent(id)}/artifacts`),
   create: (name: string, cwd: string, cont: boolean) =>
-    call<Session>('POST', '/api/sessions', { name, cwd, continue: cont }),
+    call<Session>('POST', '/api/sessions', { name, cwd, continue: cont, scheme: systemScheme() }),
   rename: (id: string, name: string) =>
     call<{ id: string; name: string }>('PATCH', `/api/sessions/${encodeURIComponent(id)}`, { name }),
   addProject: (path: string) => call<Project>('POST', '/api/projects', { path }),
@@ -151,7 +172,7 @@ export const api = {
   updateTodo: (id: string, title: string, text: string, type?: string, recurring?: boolean) =>
     call<Todo>('PATCH', `/api/todos/${encodeURIComponent(id)}`, { title, text, type, recurring }),
   removeTodo: (id: string) => call<void>('DELETE', `/api/todos/${encodeURIComponent(id)}`),
-  startTodo: (id: string) => call<Session>('POST', `/api/todos/${encodeURIComponent(id)}/start`),
+  startTodo: (id: string) => call<Session>('POST', `/api/todos/${encodeURIComponent(id)}/start`, { scheme: systemScheme() }),
   sessionTodo: (id: string) => call<StartedTodo>('GET', `/api/sessions/${encodeURIComponent(id)}/todo`),
   todoTypes: () => call<{ types: TodoType[] }>('GET', '/api/todo-types'),
   addTodoType: (t: Omit<TodoType, 'id' | 'pos'>) => call<TodoType>('POST', '/api/todo-types', t),
@@ -163,6 +184,8 @@ export const api = {
   reorder: (keys: string[]) => call<void>('PUT', '/api/order', { keys }),
   kill: (id: string) => call<void>('DELETE', `/api/sessions/${encodeURIComponent(id)}`),
   folders: () => call<{ home: string; folders: string[] }>('GET', '/api/folders'),
+  appearance: () => call<Appearance>('GET', '/api/settings/appearance'),
+  saveAppearance: (a: Appearance) => call<Appearance>('PUT', '/api/settings/appearance', a),
 };
 
 /** "4s", "3m", "2h 5m", "1d 3h": time since a Unix-ms timestamp. */

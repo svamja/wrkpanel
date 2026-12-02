@@ -7,7 +7,7 @@ import { SEED_TYPES } from './todo-seeds.js';
 
 /**
  * wrkpanel's own data, in one SQLite file (~/.config/wrkpanel/wrkpanel.db): projects, todos, session
- * records, artifact links and todo types. node:sqlite is built into Node 22; it is synchronous, so a write never
+ * records, artifact links, todo types and settings. node:sqlite is built into Node 22; it is synchronous, so a write never
  * interleaves with another one. Schema changes go in MIGRATIONS, tracked with PRAGMA user_version;
  * a new column on an existing table can go in COLUMNS instead.
  *
@@ -111,6 +111,15 @@ const MIGRATIONS: ((db: DatabaseSync) => void)[] = [
     `);
     const add = db.prepare('INSERT INTO todo_types (id, name, instructions, mode, is_default, pos) VALUES (?, ?, ?, ?, ?, ?)');
     SEED_TYPES.forEach((t, i) => add.run(`y-${randomBytes(6).toString('hex')}`, t.name, t.instructions, t.mode, t.isDefault ? 1 : 0, i + 1));
+  },
+  // 4: wrkpanel's own settings (settings.ts), one JSON value per key.
+  (db) => {
+    db.exec(`
+      CREATE TABLE settings (
+        key   TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
+    `);
   },
 ];
 

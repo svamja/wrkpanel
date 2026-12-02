@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Appearance (◐ on the list page and in the terminal bar): terminal color presets that follow the
+  system's dark or light setting (wrkpanel Dark and Light, Warm Graphite, Solarized Dark and Light),
+  font size and cursor style, previewed live. New sessions start Claude Code with a theme that matches
+  the terminal, or with its ANSI theme, or with your own /theme.
+- The terminal follows your system's light or dark setting by default. Before, it was always dark.
 - Recurring todos: tick **Recurring** in the todo dialog and **▶ Start** leaves the todo in place (↻ on
   its card), so it can start more sessions.
 - New installs make Goal (plan, review, push) the default todo type instead of Goal (fire and forget).

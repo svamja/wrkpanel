@@ -3,6 +3,7 @@ import { basename } from 'node:path';
 import { rekey, syncAll, syncSessions, type SyncTarget } from './artifacts.js';
 import { db } from './db.js';
 import { frontPos } from './order.js';
+import { settingsFileFor, type ClaudeTheme } from './settings.js';
 import { transcriptOf } from './status.js';
 import type { StartMode } from './todoTypes.js';
 import * as tmux from './tmux.js';
@@ -196,6 +197,8 @@ export interface StartInput {
   todoId?: string;
   /** Put the card first among its project's cards (a started todo). Default: last. */
   front?: boolean;
+  /** Claude Code's theme (settings.ts claudeTheme()); absent: your own /theme. */
+  theme?: ClaudeTheme;
 }
 
 /** Start a session: its record goes in first, so hooks from Claude's first second already find it. */
@@ -218,6 +221,7 @@ export async function startSession(input: StartInput): Promise<Session> {
     try {
       const session = await tmux.createSession({
         id, uid, name, cwd, continue: input.continue === true, prompt: input.message ?? input.prompt, mode: input.type?.mode,
+        settings: settingsFileFor(input.theme),
       });
       return { ...session, note: notePreview(rec), todoType: rec.typeName ?? '', pos };
     } catch (err) {

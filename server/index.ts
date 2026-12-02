@@ -11,6 +11,7 @@ import { closeDb, db } from './db.js';
 import { reorder } from './order.js';
 import { addProject, isProject, listProjects, removeProject } from './projects.js';
 import { listEnded, onHook, reconcile, rename, sessionTodo, startSession, syncLive, syncOne, terminate, type StartInput } from './sessions.js';
+import { claudeTheme, getAppearance, saveAppearance, schemeOf } from './settings.js';
 import { checkInterrupts, forget, handleHook } from './status.js';
 import { getUsage, reportUsage } from './usage.js';
 import { addTodo, listTodos, removeTodo, startTodo, updateTodo } from './todos.js';
@@ -125,9 +126,10 @@ app.get<{ Querystring: { project?: string; limit?: string } }>('/api/history', a
   return { sessions: sessions.map((s) => ({ ...s, artifacts: artifactsOf(s.uid) })), total };
 });
 
+// `scheme` ('dark' | 'light'): what the page shows, for Claude's theme (settings.ts claudeTheme()).
 app.post('/api/sessions', async (req, reply) => {
-  const { name, cwd, continue: cont } = (req.body ?? {}) as StartInput; // never `prompt`: only todos set that
-  const session = await startSession({ name, cwd, continue: cont });
+  const { name, cwd, continue: cont, scheme } = (req.body ?? {}) as StartInput & { scheme?: unknown }; // never `prompt`: only todos set that
+  const session = await startSession({ name, cwd, continue: cont, theme: claudeTheme(getAppearance(), schemeOf(scheme)) });
   forget(session.id); // an id can be reused after its old session ended
   return reply.code(201).send(session);
 });
@@ -197,8 +199,8 @@ app.delete<{ Params: { id: string } }>('/api/todos/:id', async (req, reply) => {
 });
 
 // ▶: start a session from the todo (todo text = first prompt); the todo is removed, unless it is recurring.
-app.post<{ Params: { id: string } }>('/api/todos/:id/start', async (req, reply) => {
-  const session = await startTodo(req.params.id);
+app.post<{ Params: { id: string }; Body: { scheme?: unknown } }>('/api/todos/:id/start', async (req, reply) => {
+  const session = await startTodo(req.params.id, claudeTheme(getAppearance(), schemeOf(req.body?.scheme)));
   forget(session.id);
   return reply.code(201).send(session);
 });
@@ -230,6 +232,11 @@ app.put<{ Body: { keys?: unknown } }>('/api/order', async (req, reply) => {
   reorder(req.body?.keys);
   return reply.code(204).send();
 });
+
+// Appearance (settings.ts): the terminal's presets, font and cursor, and Claude's theme for new sessions.
+app.get('/api/settings/appearance', async () => getAppearance());
+
+app.put('/api/settings/appearance', async (req) => saveAppearance(req.body));
 
 app.get('/api/folders', async () => ({ home: homedir(), folders: recentFolders() }));
 

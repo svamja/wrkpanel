@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { db } from './db.js';
 import { startSession } from './sessions.js';
+import type { ClaudeTheme } from './settings.js';
 import { defaultTypeId, resolveTypeId, typeOf, type TodoType } from './todoTypes.js';
 import { HttpError, type Session } from './tmux.js';
 
@@ -153,7 +154,7 @@ export function removeTodo(id: string): void {
  * put back if the session fails to start. A recurring todo is left as it is (each start is a new
  * session; the page disables ▶ while one starts). The session's card goes first in the project.
  */
-export async function startTodo(id: string): Promise<Session> {
+export async function startTodo(id: string, theme?: ClaudeTheme): Promise<Session> {
   assertTodoId(id);
   const todo = get(id);
   if (!todo) throw new HttpError(404, 'todo not found');
@@ -161,7 +162,7 @@ export async function startTodo(id: string): Promise<Session> {
   assertFits(todo, type);
   const start = () =>
     startSession({
-      name: todo.title, cwd: todo.project, prompt: promptOf(todo), message: messageOf(todo, type), todoId: todo.id, front: true,
+      name: todo.title, cwd: todo.project, prompt: promptOf(todo), message: messageOf(todo, type), todoId: todo.id, front: true, theme,
       type: type && { name: type.name, instructions: type.instructions, mode: type.mode },
     });
   if (todo.recurring) return start();

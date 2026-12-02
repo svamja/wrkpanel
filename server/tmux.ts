@@ -256,6 +256,8 @@ export interface CreateSpec {
   prompt?: string;
   /** `claude --permission-mode` (a todo type's start mode); empty or absent: as usual. */
   mode?: string;
+  /** The file for `claude --settings`: claude-hooks.json plus a theme (settings.ts). Absent: claude-hooks.json. */
+  settings?: string;
 }
 
 /** Permission modes a todo type may start Claude in (see todoTypes.ts). */
@@ -296,10 +298,10 @@ export async function freeId(name: string): Promise<string> {
 export async function createSession(spec: CreateSpec): Promise<Session> {
   const { id, uid, name, cwd } = spec;
   assertId(id);
-  // --settings adds the status hooks and status line to this session only; ~/.claude/settings.json is never touched.
-  // A prompt goes after `--`, so one starting with "-" is never read as a flag.
+  // --settings adds the status hooks and status line, and the theme if one is set, to this session only;
+  // ~/.claude/settings.json is never touched. A prompt goes after `--`, so one starting with "-" is never read as a flag.
   const cmd = [
-    claudeBin, '--settings', HOOKS_FILE,
+    claudeBin, '--settings', spec.settings ?? HOOKS_FILE,
     ...(spec.continue ? ['--continue'] : []),
     ...(spec.mode && MODES.has(spec.mode) ? ['--permission-mode', spec.mode] : []),
     ...(spec.prompt ? ['--', spec.prompt] : []),

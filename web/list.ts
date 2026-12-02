@@ -1,5 +1,7 @@
 import { api, duration, h, tildify, uptime, type Artifact, type EndedSession, type Project, type Session, type Status, type Todo } from './api';
-import { addProjectDialog, artifactList, artifactsDialog, newSessionDialog, renameDialog, todoDialog, todoInfoDialog, todoTypesDialog } from './dialogs';
+import {
+  addProjectDialog, appearanceDialog, artifactList, artifactsDialog, newSessionDialog, renameDialog, todoDialog, todoInfoDialog, todoTypesDialog,
+} from './dialogs';
 import { navigate, openSession, projectPath, sessionPath, type Cleanup } from './main';
 import { usageMeter } from './usage';
 
@@ -436,6 +438,7 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
   const todoInfo = todoInfoDialog();
   const todoTypes = todoTypesDialog(() => refreshNow());
   const artifacts = artifactsDialog();
+  const appearance = appearanceDialog({ sample: true }); // no terminal here: the dialog shows a sample
   const openArtifacts = new Set<string>(); // project paths
   const drag: Drag = { card: null };
   /** A card moved with the keyboard: focus it again once the list re-renders. */
@@ -501,6 +504,10 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
     },
   };
 
+  function appearanceButton(): HTMLElement {
+    return h('button', { class: 'icon appearance-btn', title: 'Appearance: terminal colors, font and cursor', 'aria-label': 'Appearance', onclick: () => appearance.open() }, '◐');
+  }
+
   function typesButton(): HTMLElement {
     return h('button', { title: "Prebuilt instructions that go with a todo, and the type new todos get", onclick: () => todoTypes.open() }, 'Todo types');
   }
@@ -515,14 +522,14 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
             { class: 'list-head crumbs' },
             h('a', { class: 'button quiet back', href: '/', 'data-nav': true }, '← All projects'),
             usageMeter(),
-            typesButton(),
+            h('div', { class: 'head-actions' }, appearanceButton(), typesButton()),
           )
         : h(
             'header',
             { class: 'list-head' },
             h('h1', {}, 'wrkpanel'),
             usageMeter(),
-            h('div', { class: 'head-actions' }, typesButton(), h('button', { class: 'primary', onclick: () => addProject.open() }, 'Add project')),
+            h('div', { class: 'head-actions' }, appearanceButton(), typesButton(), h('button', { class: 'primary', onclick: () => addProject.open() }, 'Add project')),
           ),
       status,
       groups,
@@ -534,6 +541,7 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
     todoInfo.el,
     todoTypes.el,
     artifacts.el,
+    appearance.el,
   );
 
   let alive = true;
@@ -624,5 +632,6 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
     todoInfo.el.remove();
     todoTypes.el.remove();
     artifacts.el.remove();
+    appearance.el.remove();
   };
 }

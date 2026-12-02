@@ -102,6 +102,23 @@ its sessions or project list.
   starts), so it looks the same. They update while a session started by wrkpanel (after this was added)
   talks to Claude; the last numbers are kept in `wrkpanel.db` and fade after 30 minutes without a report.
   API-key sessions have no plan limits, so they report nothing.
+- **Appearance** (◐ at the top of the page, or in a session's terminal bar): the terminal's colors,
+  font size and cursor, and Claude Code's theme for new sessions.
+  - **Terminal colors**: follow the system (the dark preset while your system is dark, the light one
+    while it is light), or always use one of them. Dark presets: wrkpanel Dark (the look before presets),
+    Warm Graphite, Solarized Dark. Light presets: wrkpanel Light, Solarized Light.
+  - **Preview**: in a session tab every change repaints the terminal behind the dialog; on the list page
+    the dialog shows a sample. **Cancel** puts back the saved look. **Save** keeps it in `wrkpanel.db` and
+    repaints every open session tab, as does your system switching between dark and light.
+  - **Claude Code colors**: *Match the terminal* (default) starts Claude with its `dark` or `light`
+    theme, whichever matches the terminal; *Use the preset's colors* starts it with `dark-ansi` or
+    `light-ansi`, so the preset's 16 colors color everything; *Leave it to your own /theme* passes no
+    theme, as before. The theme goes in the file wrkpanel passes to `claude --settings` (one per theme,
+    in `~/.config/wrkpanel/claude-settings/`); your `~/.claude/settings.json` is not touched. Claude
+    reads its theme when it starts, so this applies to sessions started after you save.
+  - A running session keeps the Claude theme it started with. When the terminal then switches between
+    dark and light, colors that would be too faint on the new background are adjusted to a 3:1
+    contrast (xterm.js `minimumContrastRatio`).
 - **Rename** with ✎ on a card (shows on hover) or in the terminal bar. Only the shown name changes; the
   session id and its URL stay the same.
 - **Open** a card: the session opens in a new tab. **✕** in its bar (or closing the tab) detaches only
@@ -226,6 +243,7 @@ server/
   todos.ts     todos: parked sessions per project, ▶ starts one
   todoTypes.ts todo types: instructions + start mode, the default one
   todo-seeds.ts the todo types a new database starts with
+  settings.ts  Appearance setting; Claude's theme and its --settings file
   order.ts     card order per project
   usage.ts     plan usage from the status line, the user's own status line
   artifacts.ts artifact links read from transcripts
@@ -235,8 +253,9 @@ server/
 web/
   main.ts      router: "/" list, "/project?path=" project page, "/s/:id" terminal
   list.ts      sessions grouped by project, cards; the project page (running, todos, ended)
-  dialogs.ts   Add project / New session / Rename / Todo dialogs
+  dialogs.ts   Add project / New session / Rename / Todo / Appearance dialogs
   term.ts      xterm.js view, ✕ / Terminate bar, reconnect
+  themes.ts    terminal color presets; the saved Appearance, shared between tabs
   usage.ts     usage batteries
   api.ts       fetch helpers
 tmux.conf      config for the wrkpanel tmux socket only

@@ -1,7 +1,10 @@
 import {
   api, artifactName, h, MODE_LABEL, tildify, uptime,
-  type Artifact, type EndedSession, type Project, type StartedTodo, type StartMode, type Todo, type TodoType,
+  type Appearance, type Artifact, type EndedSession, type Project, type Scheme, type StartedTodo, type StartMode, type Todo, type TodoType,
 } from './api';
+import {
+  activePreset, ansiColors, cachedAppearance, DEFAULT_APPEARANCE, loadAppearance, PRESETS, presetOf, saveAppearance, schemeOf, type Preset,
+} from './themes';
 
 export interface FormDialog {
   el: HTMLDialogElement;
@@ -521,6 +524,165 @@ export function artifactsDialog(): { el: HTMLDialogElement; open: (title: string
       body.replaceChildren(artifacts.length ? artifactList(artifacts) : h('div', { class: 'empty-note' }, 'No artifacts yet.'));
       el.showModal();
       close.focus();
+    },
+  };
+}
+
+/** A preset's look: its text on its background, and its 16 colors as a strip. */
+function presetSwatch(p: Preset): HTMLElement {
+  return h(
+    'span',
+    { class: 'preset-swatch', 'aria-hidden': 'true' },
+    h('span', { class: 'preset-aa', style: `background:${p.theme.background};color:${p.theme.foreground}` }, 'Aa'),
+    h('span', { class: 'preset-strip' }, ...ansiColors(p).map((c) => h('i', { style: `background:${c}` }))),
+  );
+}
+
+/** A few lines of Claude-like output in a preset's colors (the list page has no terminal to preview on). */
+function appearanceSample(a: Appearance): HTMLElement {
+  const t = activePreset(a).theme;
+  const c = (color: string | undefined, text: string) => h('span', { style: `color:${color}` }, text);
+  const cursor = h('span', { class: `sample-cursor ${a.cursor}`, style: `--cursor:${t.cursor}` }, ' ');
+  return h(
+    'pre',
+    { class: 'appearance-sample', style: `background:${t.background};color:${t.foreground};font-size:${a.fontSize}px` },
+    c(t.brightBlack, '> fix the flaky upload test'), '\n\n',
+    c(t.green, '⏺'), ' Read(server/upload.ts)\n',
+    c(t.brightBlack, '  ⎿  Read 142 lines'), '\n',
+    c(t.red, '⏺'), ' Bash(npm test)\n',
+    c(t.red, '  ⎿  1 failed'), ', ', c(t.green, '48 passed'), '\n\n',
+    c(t.red, 'red'), ' ', c(t.green, 'green'), ' ', c(t.yellow, 'yellow'), ' ', c(t.blue, 'blue'), ' ',
+    c(t.magenta, 'magenta'), ' ', c(t.cyan, 'cyan'), '\n',
+    '> ', cursor,
+  );
+}
+
+/**
+ * Appearance: the terminal's color presets, font size and cursor, and Claude's theme for new sessions.
+ * Every change previews at once: a session tab passes `onPreview` and repaints its terminal behind the
+ * dialog; the list page shows a sample in the dialog (`sample`). Cancel puts back the saved look; Save
+ * stores it and repaints the other open tabs.
+ */
+export function appearanceDialog(opts: { onPreview?: (a: Appearance) => void; sample?: boolean } = {}): {
+  el: HTMLDialogElement;
+  open: () => void;
+} {
+  const mode = h(
+    'select',
+    { name: 'mode' },
+    h('option', { value: 'system' }, 'Follow the system (dark or light)'),
+    h('option', { value: 'dark' }, 'Always the dark preset'),
+    h('option', { value: 'light' }, 'Always the light preset'),
+  );
+  const now = h('p', { class: 'form-help' });
+  const presetList = (kind: Scheme) =>
+    h(
+      'fieldset',
+      { class: 'preset-list' },
+      h('legend', {}, kind === 'dark' ? 'Dark preset' : 'Light preset'),
+      ...PRESETS.filter((p) => p.kind === kind).map((p) =>
+        h('label', { class: 'preset-option' }, h('input', { type: 'radio', name: kind, value: p.id }), h('span', {}, p.name), presetSwatch(p)),
+      ),
+    );
+  const claude = h(
+    'select',
+    { name: 'claude' },
+    h('option', { value: 'match' }, "Match the terminal (Claude's dark or light theme)"),
+    h('option', { value: 'palette' }, "Use the preset's colors (dark-ansi or light-ansi)"),
+    h('option', { value: 'own' }, 'Leave it to your own /theme'),
+  );
+  const fontSize = h('select', { name: 'fontSize' }, ...[11, 12, 13, 14, 15, 16, 17].map((n) => h('option', { value: String(n) }, `${n} px`)));
+  const cursor = h(
+    'select',
+    { name: 'cursor' },
+    h('option', { value: 'block' }, 'Block'),
+    h('option', { value: 'bar' }, 'Bar'),
+    h('option', { value: 'underline' }, 'Underline'),
+  );
+  const blink = h('input', { type: 'checkbox', name: 'blink' });
+  const sample = h('div', { class: 'appearance-sample-wrap', hidden: !opts.sample });
+
+  let original: Appearance = DEFAULT_APPEARANCE;
+  let saved = false;
+  let touched = false;
+
+  const d = formDialog({
+    submit: 'Save',
+    fields: [
+      h('label', {}, 'Terminal colors', mode),
+      now,
+      h('div', { class: 'preset-lists' }, presetList('dark'), presetList('light')),
+      sample,
+      h('div', { class: 'form-row' }, h('label', {}, 'Font size', fontSize), h('label', {}, 'Cursor', cursor), h('label', { class: 'check' }, blink, 'Blink')),
+      h('label', {}, 'Claude Code colors', claude),
+      h('p', { class: 'form-help' }, 'Claude reads its theme when it starts, so this applies to sessions started after you save.'),
+    ],
+    async onSubmit(close) {
+      await saveAppearance(read());
+      saved = true;
+      close();
+    },
+  });
+  const form = d.el.querySelector('form')!;
+  d.el.classList.add('appearance-dialog');
+
+  function read(): Appearance {
+    const radio = (name: string) => form.querySelector<HTMLInputElement>(`input[name="${name}"]:checked`)?.value ?? DEFAULT_APPEARANCE[name as Scheme];
+    return {
+      mode: mode.value as Appearance['mode'],
+      dark: radio('dark'),
+      light: radio('light'),
+      claude: claude.value as Appearance['claude'],
+      fontSize: Number(fontSize.value),
+      cursor: cursor.value as Appearance['cursor'],
+      blink: blink.checked,
+    };
+  }
+
+  function show(a: Appearance): void {
+    mode.value = a.mode;
+    for (const kind of ['dark', 'light'] as const) {
+      const id = presetOf(a[kind], kind).id;
+      form.querySelectorAll<HTMLInputElement>(`input[name="${kind}"]`).forEach((r) => (r.checked = r.value === id));
+    }
+    claude.value = a.claude;
+    fontSize.value = String(a.fontSize);
+    cursor.value = a.cursor;
+    blink.checked = a.blink;
+    describe(a);
+  }
+
+  function describe(a: Appearance): void {
+    const scheme = schemeOf(a);
+    now.textContent =
+      a.mode === 'system' ? `Your system is ${scheme} right now, so the terminal uses ${activePreset(a).name}.` : `The terminal uses ${activePreset(a).name}.`;
+    if (opts.sample) sample.replaceChildren(appearanceSample(a));
+  }
+
+  function preview(): void {
+    touched = true;
+    const a = read();
+    describe(a);
+    opts.onPreview?.(a);
+  }
+  form.addEventListener('change', preview);
+
+  d.el.addEventListener('close', () => {
+    if (!saved) opts.onPreview?.(original);
+  });
+
+  return {
+    el: d.el,
+    open() {
+      saved = false;
+      touched = false;
+      original = cachedAppearance();
+      d.open('Appearance');
+      show(original); // after open(): form.reset() would clear it
+      loadAppearance().then((a) => {
+        original = a;
+        if (!touched && d.el.open) show(a);
+      });
     },
   };
 }
