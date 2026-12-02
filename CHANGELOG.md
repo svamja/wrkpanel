@@ -7,6 +7,9 @@
   font size and cursor style, previewed live. New sessions start Claude Code with a theme that matches
   the terminal, or with its ANSI theme, or with your own /theme.
 - The terminal follows your system's light or dark setting by default. Before, it was always dark.
+- View an ended session: its name on the project page opens what was said, read from Claude's transcript,
+  without starting anything. **Resume** (on the row or in the view) starts it again with
+  `claude --resume`, as the same card.
 - Recurring todos: tick **Recurring** in the todo dialog and **▶ Start** leaves the todo in place (↻ on
   its card), so it can start more sessions.
 - New installs make Goal (plan, review, push) the default todo type instead of Goal (fire and forget).

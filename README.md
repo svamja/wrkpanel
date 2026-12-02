@@ -124,13 +124,23 @@ its sessions or project list.
 - **Open** a card: the session opens in a new tab. **✕** in its bar (or closing the tab) detaches only
   that view; Claude keeps working.
 - **Terminate** runs `tmux kill-session`. Other open views show "Session ended".
+- **View an ended session**: click its name on the project page. A new tab shows what was said, read from
+  Claude's transcript: your messages, Claude's replies, and each tool call with its output (collapsed).
+  This doesn't start anything. It isn't the terminal screen, because that is gone with the tmux
+  session. Claude deletes old transcripts after a while (`cleanupPeriodDays`, 30 days by default).
+  After that, an ended session can be neither viewed nor resumed.
+- **Resume** (on an ended row, or in its view) starts the session again with `claude --resume` on its
+  last conversation, in the same folder. **Resume this conversation** in the view picks one when there
+  were several (after `/clear`). The row turns back into a running card with the same name, todo and
+  artifacts, and the view's tab becomes its terminal.
 - You can also attach from a real terminal: `tmux -L wrkpanel attach -t wp-<name>`.
 - **Session records**: every session also gets a record in `wrkpanel.db` that outlives tmux: a stable uid
   (`s-<hex>`, tmux option `@wp_uid`), name, folder, how it started (todo prompt included), every Claude
   conversation it ran (one per `/clear`), and how it ended: `terminated`, `exited` (Claude quit, with its
   reason) or `gone` (killed outside wrkpanel). Sessions started before records existed are adopted on the
   next list. The project page lists them; `GET /api/history[?project=<path>&limit=<n>]` returns them
-  (with `total`, and each one's artifacts).
+  (with `total`, and each one's artifacts),
+  `GET /api/history/<uid>` one record with its conversations' messages.
 - **Data**: everything lives in one SQLite file, `~/.config/wrkpanel/wrkpanel.db` (Node's built-in
   `node:sqlite`). The first start imports the old `projects.json`, `todos.json` and `artifacts.json`; they
   are left in place and never read again.

@@ -35,6 +35,8 @@ export const DEV_PORT = 5173;
 
 /** Session ids are always `wp-` + slug. Anything else from the browser is rejected. */
 export const ID_RE = /^wp-[a-z0-9-]{1,40}$/;
+/** A session record's uid (`s-<hex>`, see sessions.ts). */
+export const UID_RE = /^s-[A-Za-z0-9-]{1,40}$/;
 export const ENV_ID = 'WRKPANEL_ID';
 /** Base URL the hooks post to, set in each session's environment. */
 export const ENV_URL = 'WRKPANEL_URL';

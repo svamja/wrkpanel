@@ -2,7 +2,7 @@ import { api, duration, h, tildify, uptime, type Artifact, type EndedSession, ty
 import {
   addProjectDialog, appearanceDialog, artifactList, artifactsDialog, newSessionDialog, renameDialog, todoDialog, todoInfoDialog, todoTypesDialog,
 } from './dialogs';
-import { navigate, openSession, projectPath, sessionPath, type Cleanup } from './main';
+import { endedPath, navigate, openSession, projectPath, sessionPath, type Cleanup } from './main';
 import { usageMeter } from './usage';
 
 /** How often a visible list refreshes. A hidden tab doesn't poll; it refreshes when shown again. */
@@ -124,6 +124,8 @@ interface Actions {
   artifacts: (s: { name: string; artifacts: Artifact[] }) => void;
   /** An ended session's first message (its todo). */
   prompt: (s: EndedSession) => void;
+  /** Start an ended session again (claude --resume on its last conversation). */
+  resume: (s: EndedSession, button: HTMLButtonElement) => void;
   /** Whether a project's artifact list is expanded (kept across re-renders). */
   artifactsOpen: (p: Project) => boolean;
   setArtifactsOpen: (p: Project, open: boolean) => void;
@@ -227,13 +229,16 @@ function endTitle(s: EndedSession): string {
 function endedRow(s: EndedSession, home: string, project: Project, act: Actions): HTMLElement {
   const showCwd = s.cwd !== project.path;
   const convs = s.conversations.length;
+  const resume = h('button', { class: 'quiet resume', title: 'Start this session again with claude --resume' }, 'Resume');
+  resume.addEventListener('click', () => act.resume(s, resume));
   return h(
     'li',
     {},
     h(
       'div',
       { class: 'ended-main' },
-      h('span', { class: 'ended-name', title: s.name }, s.name),
+      // Opens its conversation, read-only, in a new tab like a session card; Resume is there too.
+      h('a', { class: 'ended-name', href: endedPath(s.uid), target: '_blank', title: `${s.name}: show what was said` }, s.name),
       s.prompt
         ? h('button', { class: 'icon info', title: 'Started from a todo: show it', 'aria-label': `Show the todo ${s.name} was started from`, onclick: () => act.prompt(s) }, 'ⓘ')
         : null,
@@ -257,6 +262,7 @@ function endedRow(s: EndedSession, home: string, project: Project, act: Actions)
         { class: 'ended-when', title: `Started ${new Date(s.created).toLocaleString()}\nEnded ${new Date(s.ended).toLocaleString()}` },
         `${uptime(s.ended)} ago · ran ${duration(s.ended - s.created)}`,
       ),
+      convs ? resume : null, // nothing to resume: it reported no conversation (started before badges)
     ),
   );
 }
@@ -461,6 +467,17 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
   const act: Actions = {
     artifacts: (s) => artifacts.open(`Artifacts in ${s.name}`, s.artifacts),
     prompt: (s) => todoInfo.show(s),
+    async resume(s, button) {
+      button.disabled = true;
+      try {
+        const session = await api.resume(s.uid);
+        openSession(session.id);
+      } catch (err) {
+        button.disabled = false;
+        alert(`Resume failed: ${(err as Error).message}`);
+      }
+      refreshNow(); // its row turns back into a card
+    },
     artifactsOpen: (p) => openArtifacts.has(p.path),
     setArtifactsOpen: (p, open) => void (open ? openArtifacts.add(p.path) : openArtifacts.delete(p.path)),
     sortable: (grid) => makeSortable(grid, drag, (keys, focus) => void commitOrder(keys, focus)),

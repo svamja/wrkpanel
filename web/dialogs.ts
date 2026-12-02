@@ -420,12 +420,15 @@ export function todoTypesDialog(onChanged: () => void): { el: HTMLDialogElement;
   };
 }
 
+/** What an ended session's record keeps of the todo it was started from. */
+type StartedFrom = Pick<EndedSession, 'prompt' | 'typeName' | 'typeText' | 'typeMode'>;
+
 /**
  * Read-only: the todo a session was started from, with its type as it was then (ⓘ on its card and in
  * the terminal bar, and on an ended session's row). `open` fetches it for a live session; `show` takes
  * an ended session's record.
  */
-export function todoInfoDialog(): { el: HTMLDialogElement; open: (sessionId: string) => void; show: (s: EndedSession) => void } {
+export function todoInfoDialog(): { el: HTMLDialogElement; open: (sessionId: string) => void; show: (s: StartedFrom) => void } {
   const title = h('h2', {});
   const body = h('div', { class: 'todo-info' });
   const typeLine = h('div', { class: 'todo-info-type' });
@@ -481,7 +484,7 @@ export function todoInfoDialog(): { el: HTMLDialogElement; open: (sessionId: str
           body.className = 'todo-info form-error';
         });
     },
-    show(s: EndedSession) {
+    show(s: StartedFrom) {
       if (!s.prompt) return;
       ++seq; // a fetch still running for an earlier open() must not overwrite this
       // The server keeps the todo as "<title>\n\n<note>"; a title has no newline.

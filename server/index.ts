@@ -6,11 +6,13 @@ import websocket from '@fastify/websocket';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import { artifactsOf, listArtifacts } from './artifacts.js';
 import { bridge, killAllAttach } from './attach.js';
-import { DB_FILE, DEV, DEV_PORT, HOST, ID_RE, PORT, WEB_DIR } from './config.js';
+import { DB_FILE, DEV, DEV_PORT, HOST, ID_RE, PORT, UID_RE, WEB_DIR } from './config.js';
 import { closeDb, db } from './db.js';
 import { reorder } from './order.js';
 import { addProject, isProject, listProjects, removeProject } from './projects.js';
-import { listEnded, onHook, reconcile, rename, sessionTodo, startSession, syncLive, syncOne, terminate, type StartInput } from './sessions.js';
+import {
+  listEnded, onHook, reconcile, rename, resumeSession, sessionTodo, sessionView, startSession, syncLive, syncOne, terminate, type StartInput,
+} from './sessions.js';
 import { claudeTheme, getAppearance, saveAppearance, schemeOf } from './settings.js';
 import { checkInterrupts, forget, handleHook } from './status.js';
 import { getUsage, reportUsage } from './usage.js';
@@ -124,6 +126,28 @@ app.get<{ Querystring: { project?: string; limit?: string } }>('/api/history', a
   const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 500);
   const { sessions, total } = listEnded(req.query.project || undefined, limit);
   return { sessions: sessions.map((s) => ({ ...s, artifacts: artifactsOf(s.uid) })), total };
+});
+
+function assertUid(uid: string): void {
+  if (!UID_RE.test(uid)) throw new HttpError(400, 'invalid session uid');
+}
+
+// One session record and its conversations, read from Claude's transcripts: the read-only view of an
+// ended session (/h/<uid>). A running one says so, and the page switches to its terminal.
+app.get<{ Params: { uid: string } }>('/api/history/:uid', async (req) => {
+  assertUid(req.params.uid);
+  return { ...(await sessionView(req.params.uid)), artifacts: artifactsOf(req.params.uid), home: homedir() };
+});
+
+// Resume an ended session: `claude --resume` on one of its conversations (default: the last one
+// written to), under the same record, in a new tmux session.
+// `scheme`: as for a new session, for Claude's theme.
+app.post<{ Params: { uid: string }; Body: { conversation?: unknown; scheme?: unknown } }>('/api/history/:uid/resume', async (req, reply) => {
+  assertUid(req.params.uid);
+  const theme = claudeTheme(getAppearance(), schemeOf(req.body?.scheme));
+  const session = await resumeSession(req.params.uid, req.body?.conversation, theme);
+  forget(session.id); // an id can be reused after its old session ended
+  return reply.code(201).send(session);
 });
 
 // `scheme` ('dark' | 'light'): what the page shows, for Claude's theme (settings.ts claudeTheme()).

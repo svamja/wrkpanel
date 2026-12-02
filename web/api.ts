@@ -105,6 +105,41 @@ export interface EndedSession {
   artifacts: Artifact[];
 }
 
+/** One piece of a transcript message: text, a tool call (name and what it acted on), or a tool's output. */
+export type Block =
+  | { kind: 'text'; text: string }
+  | { kind: 'tool'; name: string; summary: string }
+  | { kind: 'result'; text: string; error: boolean };
+
+export interface TranscriptMsg {
+  role: 'user' | 'assistant';
+  /** Unix ms; 0 when unknown. */
+  at: number;
+  blocks: Block[];
+}
+
+/** One Claude conversation of a session, read back from its transcript. */
+export interface ConversationView {
+  claudeSessionId: string;
+  started: number;
+  /** false: the transcript is gone from disk (Claude prunes old ones); it can't be shown or resumed. */
+  exists: boolean;
+  messages: TranscriptMsg[];
+  /** Only the latest part is included. */
+  truncated: boolean;
+}
+
+/** A session record with what its conversations said: the read-only view of an ended session. */
+export interface SessionView extends Omit<EndedSession, 'ended' | 'endReason' | 'conversations'> {
+  /** running: it was resumed (or never ended); the page switches to its terminal at `tmuxId`. */
+  state: 'running' | 'ended';
+  ended: number | null;
+  endReason: EndedSession['endReason'] | null;
+  conversations: ConversationView[];
+  /** The user's home folder, to show the folder with ~. */
+  home: string;
+}
+
 export interface Status {
   state: 'working' | 'waiting' | 'needs';
   /** For "needs": "question", or the tool waiting for approval. */
@@ -158,6 +193,11 @@ export const api = {
   /** Ended sessions of one project, latest first; `total` counts past the limit. */
   history: (project: string, limit: number) =>
     call<{ sessions: EndedSession[]; total: number }>('GET', `/api/history?project=${encodeURIComponent(project)}&limit=${limit}`),
+  /** One session record and its conversations (the ended session's view). */
+  sessionView: (uid: string) => call<SessionView>('GET', `/api/history/${encodeURIComponent(uid)}`),
+  /** Resume an ended session with `claude --resume`; `conversation` defaults to the last one written to. */
+  resume: (uid: string, conversation?: string) =>
+    call<Session>('POST', `/api/history/${encodeURIComponent(uid)}/resume`, { conversation, scheme: systemScheme() }),
   sessionArtifacts: (id: string) =>
     call<{ artifacts: Artifact[] }>('GET', `/api/sessions/${encodeURIComponent(id)}/artifacts`),
   create: (name: string, cwd: string, cont: boolean) =>

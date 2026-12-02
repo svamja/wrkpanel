@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { stat } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { rekey, syncAll, syncSessions, type SyncTarget } from './artifacts.js';
 import { db } from './db.js';
@@ -7,7 +8,8 @@ import { settingsFileFor, type ClaudeTheme } from './settings.js';
 import { transcriptOf } from './status.js';
 import type { StartMode } from './todoTypes.js';
 import * as tmux from './tmux.js';
-import { HttpError, type Session } from './tmux.js';
+import { CLAUDE_ID_RE, HttpError, type Session } from './tmux.js';
+import { readConversation, type ConversationText } from './transcript.js';
 
 /**
  * Session records: what wrkpanel keeps about a session after its tmux session is gone.
@@ -23,6 +25,8 @@ import { HttpError, type Session } from './tmux.js';
  *                  SessionEnd hook, then the tmux session is gone   -> exited (Claude's reason kept)
  *                  reconcile() finds a running record with no live session -> gone (or exited, if a
  *                  SessionEnd hook came in just before)
+ *   resume         resumeSession(): an ended record runs again (`claude --resume` on one of its
+ *                  conversations) under the same uid, in a new tmux session; its end info is cleared
  *
  * SessionEnd alone doesn't end a record: /clear (and switching conversations with /resume) fires it
  * too, and the session keeps running. So the hook is only a hint, confirmed by the tmux session going away.
@@ -251,6 +255,80 @@ export async function terminate(id: string): Promise<void> {
   }
 }
 
+/** Unix ms the transcript was last written, or null when it is gone. */
+async function writtenAt(transcript: string): Promise<number | null> {
+  try {
+    return (await stat(transcript)).mtimeMs;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The conversation to resume: the one asked for (it must be one of the record's), else the one
+ * written to last, the way `claude --continue` picks. Its transcript must still be on disk.
+ */
+async function resumable(uid: string, wanted: unknown): Promise<Conversation> {
+  if (wanted !== undefined && wanted !== null && wanted !== '' && typeof wanted !== 'string') {
+    throw new HttpError(400, 'conversation must be a string');
+  }
+  const convs = conversationsOf(uid);
+  if (!convs.length) throw new HttpError(400, 'this session has no Claude conversation to resume');
+  if (wanted) {
+    const conv = convs.find((c) => c.claudeSessionId === wanted);
+    if (!conv) throw new HttpError(404, 'no such conversation in this session');
+    if ((await writtenAt(conv.transcript)) === null) throw new HttpError(400, 'its transcript is no longer on disk');
+    return conv;
+  }
+  let best: { conv: Conversation; at: number } | null = null;
+  for (const conv of convs) {
+    const at = await writtenAt(conv.transcript);
+    if (at !== null && (!best || at >= best.at)) best = { conv, at };
+  }
+  if (!best) throw new HttpError(400, 'its transcripts are no longer on disk');
+  return best.conv;
+}
+
+/**
+ * Resume an ended session: the same record runs again, in a new tmux session (its old id may be
+ * taken), with `claude --resume` on one of its conversations. The card comes back last among its
+ * project's cards, with its name, todo, type and artifacts; the end info is cleared.
+ */
+export async function resumeSession(uid: string, conversation?: unknown, theme?: ClaudeTheme): Promise<Session> {
+  const rec = byUid(uid);
+  if (!rec) throw new HttpError(404, 'session not found');
+  if (rec.state !== 'ended' || busy.has(uid)) throw new HttpError(409, 'session is already running');
+  busy.add(uid); // before any await: a second click can't resume it twice
+  try {
+    const conv = await resumable(uid, conversation);
+    const cwd = tmux.folderPath(rec.cwd);
+    const id = await tmux.freeId(rec.name);
+    await endStale(id);
+    const now = Date.now();
+    const { changes } = db()
+      .prepare(
+        `UPDATE sessions SET state = 'running', tmux_id = ?, created = ?, ended = NULL, end_reason = NULL, end_detail = NULL, pos = ?
+         WHERE uid = ? AND state = 'ended'`,
+      )
+      .run(id, now, now, uid);
+    if (!changes) throw new HttpError(409, 'session is already running');
+    try {
+      const session = await tmux.createSession({
+        id, uid, name: rec.name, cwd, continue: false, resume: conv.claudeSessionId, settings: settingsFileFor(theme),
+      });
+      return { ...session, todo: rec.origin === 'todo', note: notePreview(rec), todoType: rec.typeName ?? '', pos: now };
+    } catch (err) {
+      if (await tmux.sessionExists(id)) await tmux.killSession(id).catch(() => {}); // half set up
+      db()
+        .prepare(`UPDATE sessions SET state = 'ended', tmux_id = ?, created = ?, ended = ?, end_reason = ?, end_detail = ?, pos = ? WHERE uid = ?`)
+        .run(rec.tmuxId, rec.created, rec.ended, rec.endReason, rec.endDetail, rec.pos, uid);
+      throw err;
+    }
+  } finally {
+    busy.delete(uid);
+  }
+}
+
 export async function rename(id: string, input: unknown): Promise<string> {
   const name = await tmux.renameSession(id, input);
   db().prepare(`UPDATE sessions SET name = ? WHERE tmux_id = ? AND state = 'running'`).run(name, id);
@@ -315,7 +393,7 @@ export function onHook(id: string, body: unknown): void {
   const input = body as HookInput;
   const transcript = transcriptOf(input);
   if (transcript) {
-    const sid = typeof input.session_id === 'string' && /^[A-Za-z0-9-]{1,100}$/.test(input.session_id) ? input.session_id : claudeIdOf(transcript);
+    const sid = typeof input.session_id === 'string' && CLAUDE_ID_RE.test(input.session_id) ? input.session_id : claudeIdOf(transcript);
     addConversation(rec.uid, sid, transcript, input.hook_event_name === 'SessionStart' ? short(input.source) : null);
   }
   if (input.hook_event_name === 'SessionEnd') {
@@ -430,4 +508,20 @@ export function listEnded(project?: string, limit = 100): { sessions: EndedSessi
   const rows = db().prepare(`${SELECT} WHERE ${where} ORDER BY ended DESC LIMIT $limit`).all({ ...params, limit }) as unknown as SessionRecord[];
   const { n } = db().prepare(`SELECT count(*) AS n FROM sessions WHERE ${where}`).get(params) as { n: number };
   return { sessions: rows.map((r) => ({ ...r, conversations: conversationsOf(r.uid) })), total: n };
+}
+
+export interface SessionView extends SessionRecord {
+  conversations: (Conversation & ConversationText)[];
+}
+
+/**
+ * One record and what its conversations said, read from their transcripts: the read-only view of an
+ * ended session. A running record comes back without them (state 'running'): the page switches to its terminal.
+ */
+export async function sessionView(uid: string): Promise<SessionView> {
+  const rec = byUid(uid);
+  if (!rec) throw new HttpError(404, 'session not found');
+  if (rec.state === 'running') return { ...rec, conversations: [] };
+  const conversations = await Promise.all(conversationsOf(uid).map(async (c) => ({ ...c, ...(await readConversation(c.transcript)) })));
+  return { ...rec, conversations };
 }

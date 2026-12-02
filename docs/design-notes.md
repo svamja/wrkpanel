@@ -72,8 +72,15 @@ the code looks the way it does.
     been seen once, so a reworded footer loses the fallback instead of flipping busy sessions.
 19. **Hooks POST without Origin.** `/api/hooks` is exempt from the "mutating requests must send Origin"
     rule; Host is still checked, and a present Origin must still be ours.
+20. **An ended session is viewed from its transcript, not its screen.** The screen and the tmux scrollback
+    go with the tmux session, but each conversation's `.jsonl` stays on disk until Claude prunes it
+    (`cleanupPeriodDays`). The view (`/h/<uid>`) shows that transcript read-only and starts nothing.
+    **Resume** runs `claude --resume <session id>` in the record's folder. It revives the same record
+    (same uid, name, todo and artifacts) in a new tmux session, since the old `wp-` id may be taken by then,
+    and clears the end info. `--resume` continues the same conversation in the same file, so the
+    conversation row stays one row.
 
 ## Not built yet
 - Sessions started from a plain terminal (shell alias that uses the wrkpanel socket)
-- Browsing and resuming past sessions (`claude --resume`)
+- Resuming Claude conversations that wrkpanel didn't start (from a plain terminal)
 - Access from a phone or another machine (needs login or Tailscale)

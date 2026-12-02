@@ -1,5 +1,6 @@
 import '@xterm/xterm/css/xterm.css';
 import './style.css';
+import { historyView } from './history';
 import { listView } from './list';
 import { termView } from './term';
 
@@ -33,12 +34,20 @@ export function closeTab(): void {
   if (!window.closed) navigate(back);
 }
 
+/** An ended session's read-only view, by its record's uid. */
+export function endedPath(uid: string): string {
+  return `/h/${encodeURIComponent(uid)}`;
+}
+
 /** The project page's URL. */
 export function projectPath(path: string): string {
   return `/project?path=${encodeURIComponent(path)}`;
 }
 
-/** Three routes: "/" (all projects), "/project?path=<folder>" (one project) and "/s/:id" (one session). */
+/**
+ * Four routes: "/" (all projects), "/project?path=<folder>" (one project), "/s/:id" (one session) and
+ * "/h/:uid" (an ended session, read-only).
+ */
 function render(): void {
   cleanup?.();
   cleanup = null;
@@ -48,13 +57,20 @@ function render(): void {
     cleanup = termView(app, decodeURIComponent(m[1]));
     return;
   }
+  const ended = location.pathname.match(/^\/h\/([^/]+)\/?$/);
+  if (ended) {
+    cleanup = historyView(app, decodeURIComponent(ended[1]));
+    return;
+  }
   const project = /^\/project\/?$/.test(location.pathname) ? new URLSearchParams(location.search).get('path') : null;
   back = project ? projectPath(project) : '/';
   cleanup = listView(app, project ?? undefined);
 }
 
-export function navigate(path: string): void {
-  if (path !== location.pathname + location.search) history.pushState(null, '', path);
+/** Show another route. `replace`: in place of the current history entry (a redirect), so Back skips it. */
+export function navigate(path: string, replace = false): void {
+  if (replace) history.replaceState(null, '', path);
+  else if (path !== location.pathname + location.search) history.pushState(null, '', path);
   render();
 }
 
