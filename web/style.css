@@ -278,6 +278,11 @@ a.ended-name:hover { text-decoration: underline; }
   text-align: left;
   min-width: 0;
 }
+/* direction: rtl above puts the ellipsis on the left of a long path, but it also sends the leading "~/"
+   (bidi-neutral characters) to the right end. A left-to-right mark at each end keeps the path in order. */
+.project-path::before, .project-path::after,
+.card-cwd::before, .card-cwd::after,
+.ended-cwd::before, .ended-cwd::after { content: '\200E'; }
 .ended-meta { display: flex; align-items: center; gap: 10px; flex: none; font-size: 12px; color: var(--muted); }
 .ended-meta .artifacts-chip { margin-left: 0; }
 .ended-when { font-variant-numeric: tabular-nums; }
