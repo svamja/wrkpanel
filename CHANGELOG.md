@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.3.1 — 2026-12-06
 
 - **▶ Start** in the Task dialog starts the session without opening a new tab, like a draft's ▶ Start.
   The session's card shows first in the project; click it to open the session.
+- Long project and session paths keep their leading `~/` at the start when they're cut short with an ellipsis.
 
 ## 0.3.0 — 2026-12-05
 
