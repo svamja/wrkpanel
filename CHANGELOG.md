@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 — 2026-12-05
 
 - **Try it with `npx wrkpanel`**, or keep it with `npm install -g wrkpanel` and run `wrkpanel`. No clone or
   build, and on macOS no compiler (node-pty ships prebuilt). `wrkpanel --port <n>` and `--no-open`;
