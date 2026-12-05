@@ -434,10 +434,8 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
 
   const addProject = addProjectDialog(() => refreshNow());
   const rename = renameDialog(() => refreshNow());
-  const todo = todoDialog((startedId) => {
-    if (startedId) openSession(startedId); // started from the dialog: open it, as + New session did
-    refreshNow();
-  });
+  // Started or saved from the dialog: the session's card goes first; clicking it opens the session.
+  const todo = todoDialog(() => refreshNow());
   const todoInfo = todoInfoDialog();
   const todoTypes = todoTypesDialog(() => refreshNow());
   const artifacts = artifactsDialog();

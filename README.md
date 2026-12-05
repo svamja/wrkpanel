@@ -71,10 +71,11 @@ its sessions or project list.
   wrkpanel), when, how long it ran, its artifacts and **ⓘ** with its task. Ended sessions in a nested project show only on that
   project's page, like running ones.
 - **+ Task** in a project: a title and a note for Claude. **▶ Start** (or Enter) starts a new session
-  named after the title, sends the title and note as Claude's first message, and opens it in a new tab.
-  A title alone is sent as the message. **Save Draft** parks the task instead: it shows as a dashed
-  **draft** card in the project; click it to edit, ✕ to delete, and its **▶ Start** starts it later
-  (without opening it: click its card for that). Every session starts from a task. Once started, the
+  named after the title and sends the title and note as Claude's first message. It does not open the
+  session: its card shows first in the project; click it to open the session. A title alone is sent
+  as the message. **Save Draft** parks the task instead: it shows as a dashed **draft** card in the
+  project; click it to edit, ✕ to delete, and its **▶ Start** starts it later. Every session starts
+  from a task. Once started, the
   task moves onto the session: an **ⓘ** on its card (and in the terminal bar) shows the original title
   and note. Tick **Continue last conversation in this folder** to start with `claude --continue`, so
   the task goes to the folder's last Claude conversation. This applies only to that **▶ Start** and is

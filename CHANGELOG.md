@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **▶ Start** in the Task dialog starts the session without opening a new tab, like a draft's ▶ Start.
+  The session's card shows first in the project; click it to open the session.
+
 ## 0.3.0 — 2026-12-05
 
 - **Try it with `npx wrkpanel`**, or keep it with `npm install -g wrkpanel` and run `wrkpanel`. No clone or
