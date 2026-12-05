@@ -123,15 +123,16 @@ export function claudeTheme(a: Appearance, scheme: Scheme | undefined): ClaudeTh
 
 /**
  * The file a session's `claude --settings` gets: claude-hooks.json, plus `theme` when one is set.
- * One file per theme under ~/.config/wrkpanel/claude-settings/, rewritten each time from
- * claude-hooks.json so it never drifts from it. ~/.claude/settings.json is never touched.
+ * One file per theme under ~/.config/wrkpanel/claude-settings/ (default.json without a theme), rewritten
+ * each time from claude-hooks.json so it never drifts from it. Always a copy, never claude-hooks.json
+ * itself: under npx that sits in npm's cache, which can be cleared while sessions still run.
+ * ~/.claude/settings.json is never touched.
  */
 export function settingsFileFor(theme: ClaudeTheme | undefined): string {
-  if (!theme) return HOOKS_FILE;
   const hooks = JSON.parse(readFileSync(HOOKS_FILE, 'utf8')) as Record<string, unknown>;
   const dir = join(DATA_DIR, 'claude-settings');
-  const file = join(dir, `${theme}.json`);
+  const file = join(dir, `${theme ?? 'default'}.json`);
   mkdirSync(dir, { recursive: true });
-  writeFileSync(file, `${JSON.stringify({ ...hooks, theme }, null, 2)}\n`);
+  writeFileSync(file, `${JSON.stringify(theme ? { ...hooks, theme } : hooks, null, 2)}\n`);
   return file;
 }

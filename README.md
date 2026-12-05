@@ -12,6 +12,16 @@ stops Claude.
 
 
 ```sh
+npx wrkpanel       # starts on http://localhost:8855 and opens the browser
+```
+
+Needs Node.js 22.13+, tmux 3.2+ and the `claude` CLI ([Requirements](#requirements)). To keep it installed,
+`npm install -g wrkpanel` and then run `wrkpanel`. `wrkpanel --help` lists the flags (`--port`, `--no-open`).
+Ctrl+C stops the panel; your sessions keep running in tmux.
+
+From source, to work on it:
+
+```sh
 git clone https://github.com/svamja/wrkpanel && cd wrkpanel
 npm install
 npm start          # builds, starts on http://localhost:8855 and opens the browser
@@ -35,6 +45,8 @@ wrkpanel is an independent project, not made by or affiliated with Anthropic.
 - `curl` and `bash` (the hooks and status line that report to wrkpanel use them)
 
 ## Scripts
+
+In a clone:
 
 | Script | Does |
 | --- | --- |
@@ -167,7 +179,8 @@ Each card shows what its session is doing, and for how long:
 | **needs approval** / **has a question** | A permission prompt (hover for the tool) or a question is open |
 | **no status** | Started before badges existed; new sessions report status |
 
-wrkpanel starts Claude with `claude --settings claude-hooks.json`. Those hooks post each event to
+wrkpanel starts Claude with `claude --settings` and a copy of `claude-hooks.json` (in
+`~/.config/wrkpanel/claude-settings/`, so it outlives npm's cache under npx). Those hooks post each event to
 `/api/hooks` with curl, and only for sessions wrkpanel starts. `~/.claude/settings.json` is never touched.
 The state is stored as tmux options, so it survives a wrkpanel restart.
 
@@ -221,11 +234,12 @@ When you file a bug, include `claude --version`.
 
 ## Troubleshooting
 
-- **`posix_spawnp failed`** when opening a session: node-pty's `spawn-helper` lost its execute bit. Run
-  `npm install` again (its postinstall fixes it), or
-  `chmod +x node_modules/node-pty/prebuilds/*/spawn-helper`.
+- **`posix_spawnp failed`** when opening a session: node-pty's `spawn-helper` lost its execute bit. The
+  `wrkpanel` command restores it at every start; in a clone, run `npm install` again (its postinstall
+  fixes it), or `chmod +x node_modules/node-pty/prebuilds/*/spawn-helper`.
 - **`port 8855 is already in use`**: wrkpanel is probably already running. Open
-  http://localhost:8855, or start a second one with `WRKPANEL_PORT=8856 npm start`.
+  http://localhost:8855, or start a second one with `npx wrkpanel --port 8856`
+  (`WRKPANEL_PORT=8856 npm start` in a clone).
 - **`tmux … is too old`**: wrkpanel needs tmux 3.2 or newer (`brew upgrade tmux`).
 - **`claude (Claude Code CLI) was not found`**: make sure `command -v claude` prints a path in the shell
   you start wrkpanel from.
@@ -238,7 +252,8 @@ When you file a bug, include `claude --version`.
 ```sh
 tmux -L wrkpanel kill-server      # ends every wrkpanel session (and the Claude in it)
 rm -rf ~/.config/wrkpanel         # projects, tasks, session records, artifact links
-rm -rf wrkpanel                   # the clone
+npm uninstall -g wrkpanel         # if you installed it with -g (npx only keeps a copy in npm's cache)
+rm -rf wrkpanel                   # or the clone
 ```
 
 wrkpanel never writes to `~/.claude`, so there's nothing to undo there.
@@ -272,8 +287,10 @@ web/
   api.ts       fetch helpers
 tmux.conf      config for the wrkpanel tmux socket only
 claude-hooks.json  Claude Code hooks passed to each session with --settings
+bin/
+  wrkpanel.js  the `wrkpanel` command (npx, npm -g): Node check, --port / --no-open, starts dist/server
 scripts/
-  fix-node-pty.mjs  postinstall: restores node-pty's spawn-helper execute bit
+  fix-node-pty.mjs  postinstall and every start: restores node-pty's spawn-helper execute bit
 ```
 
 See [docs/design-notes.md](docs/design-notes.md) for why it works this way.

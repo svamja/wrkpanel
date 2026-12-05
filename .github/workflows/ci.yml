@@ -26,4 +26,11 @@ jobs:
         run: node -e "const p=require('node-pty');const t=p.spawn('/bin/sh',['-c','echo ok'],{});t.onData(d=>process.stdout.write(d));t.onExit(e=>process.exit(e.exitCode))"
       - run: npm run typecheck
       - run: npm run build
+      - name: packed package installs and runs
+        run: |
+          npm pack --pack-destination "$RUNNER_TEMP"
+          npm install -g --prefix "$RUNNER_TEMP/g" "$RUNNER_TEMP"/wrkpanel-*.tgz
+          "$RUNNER_TEMP/g/bin/wrkpanel" --version
+          pkg="$(npm root -g --prefix "$RUNNER_TEMP/g")/wrkpanel"
+          test -f "$pkg/dist/server/index.js" && test -f "$pkg/dist/web/index.html" && test -f "$pkg/claude-hooks.json" && test -f "$pkg/tmux.conf"
       - run: npm audit --omit=dev --audit-level=high

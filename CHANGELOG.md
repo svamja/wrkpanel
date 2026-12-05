@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Try it with `npx wrkpanel`**, or keep it with `npm install -g wrkpanel` and run `wrkpanel`. No clone or
+  build, and on macOS no compiler (node-pty ships prebuilt). `wrkpanel --port <n>` and `--no-open`;
+  `--help` lists them. An old Node gets a clear message instead of a `node:sqlite` error.
+- Sessions get `--settings` from a copy of `claude-hooks.json` in `~/.config/wrkpanel/claude-settings/`
+  also without a Claude theme, so clearing npm's cache never takes the hooks away from running sessions.
 - **Sessions and todos are now one thing: a Task.** **+ Task** replaces both **+ Todo** and
   **+ New session**. Its dialog's main button **▶ Start** (Enter) saves the task and starts a session
   with it as Claude's first message, opening it in a new tab. **Save Draft** parks it as a draft card to

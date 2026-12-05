@@ -1,17 +1,44 @@
 {
   "name": "wrkpanel",
   "version": "0.2.0",
-  "private": true,
   "description": "Local web panel for Claude Code sessions running in tmux",
+  "keywords": [
+    "claude-code",
+    "claude",
+    "tmux",
+    "xterm",
+    "terminal",
+    "ai-agents",
+    "developer-tools"
+  ],
   "license": "MIT",
+  "homepage": "https://github.com/svamja/wrkpanel#readme",
+  "bugs": {
+    "url": "https://github.com/svamja/wrkpanel/issues"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/svamja/wrkpanel.git"
   },
   "type": "module",
+  "bin": {
+    "wrkpanel": "bin/wrkpanel.js"
+  },
+  "files": [
+    "bin/",
+    "dist/",
+    "scripts/fix-node-pty.mjs",
+    "tmux.conf",
+    "claude-hooks.json",
+    "CHANGELOG.md"
+  ],
   "engines": {
     "node": ">=22.13"
   },
+  "os": [
+    "darwin",
+    "linux"
+  ],
   "scripts": {
     "postinstall": "node scripts/fix-node-pty.mjs",
     "dev": "concurrently -k -n server,web -c blue,magenta \"tsx watch server/index.ts --dev\" \"vite\"",
@@ -19,7 +46,8 @@
     "prestart": "npm run build",
     "start": "node dist/server/index.js --open",
     "serve": "node dist/server/index.js",
-    "typecheck": "tsc -p tsconfig.server.json --noEmit && tsc -p web/tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.server.json --noEmit && tsc -p web/tsconfig.json --noEmit",
+    "prepack": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && npm run build"
   },
   "dependencies": {
     "@fastify/static": "^11.0.0",
