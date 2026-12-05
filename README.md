@@ -1,13 +1,13 @@
 # wrkpanel
 
-A browser panel for the Claude Code sessions on your machine. Start a session in any project folder,
-see at a glance which ones are working, waiting for you or asking for approval, and open any of them as
-a full terminal in a browser tab. Sessions run in tmux, so closing the tab or restarting wrkpanel never
-stops Claude.
+**Running five Claude Code sessions? See which one is waiting on you, from one quiet browser tab.**
 
-<img width="1280" height="720" alt="ezgif-48c11b9ccecd85df" src="https://github.com/user-attachments/assets/2b059407-b760-4a43-a893-55d482e188dd" />
+wrkpanel puts every Claude Code session on your machine on one clean page: a card each, grouped by
+project, with a badge that says **working**, **waiting for you** or **needs approval**. Click a card and
+you're in that session's terminal. Answer, approve, close the tab. Sessions live in tmux, so closing the
+tab or restarting wrkpanel never stops Claude.
 
-
+<img width="1280" height="720" alt="wrkpanel demo" src="https://github.com/user-attachments/assets/2b059407-b760-4a43-a893-55d482e188dd" />
 
 ```sh
 npx wrkpanel       # starts on http://localhost:8855 and opens the browser
@@ -32,6 +32,28 @@ browser (xterm.js) ──WebSocket──▶ wrkpanel server (Node) ──node-pt
 No login: it listens on `127.0.0.1:8855` only. Read [Trust model](#trust-model) before you change that.
 
 wrkpanel is an independent project, not made by or affiliated with Anthropic.
+
+## How is it different?
+
+Tools like [claude-squad](https://github.com/smtg-ai/claude-squad), [Crystal](https://github.com/stravu/crystal) (now Nimbalyst),
+[Conductor](https://conductor.build) and [vibe-kanban](https://github.com/BloopAI/vibe-kanban) are built
+around git worktrees: each task gets its own branch and checkout, with diffs and merging built in. That's
+the right call when many agents edit the same repo. wrkpanel does less, on purpose:
+
+- **A clean, quiet page.** Cards grouped by project, one status badge each. No board columns, diff panes
+  or git panel. Details (the task, artifacts, ended sessions) sit one click away, not on screen.
+- **Claude Code's own terminal.** A card opens the real `claude` TUI in a browser tab: slash commands,
+  permission prompts and your status line work as they always do. There's no new chat UI to learn.
+- **Your folders, your git.** A session starts in the folder you pick. wrkpanel never makes branches or
+  worktrees. If you want one, create it and add it as a project.
+- **Sessions outlive the panel.** tmux holds them: close the tab, restart wrkpanel, or
+  `tmux -L wrkpanel attach` from any terminal.
+- **Local and light.** One Node process on `127.0.0.1`: no account, no desktop app, nothing sent anywhere.
+- **Made for Claude Code only**, which lets it use Claude's hooks, transcripts and status line for status
+  badges, plan-usage batteries, task types (plan or auto mode) and artifact links.
+
+If you want a worktree per task with diff review built in, or to run Codex or other agents next to Claude,
+one of the tools above will suit you better.
 
 ## Requirements
 
