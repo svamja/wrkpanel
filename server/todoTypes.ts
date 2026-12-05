@@ -59,12 +59,12 @@ export function defaultTypeId(): string | null {
  */
 export function resolveTypeId(input: unknown): string | null {
   if (input === null || input === '') return null;
-  if (typeof input !== 'string' || !TYPE_ID_RE.test(input) || !get(input)) throw new HttpError(400, 'that todo type does not exist (any more)');
+  if (typeof input !== 'string' || !TYPE_ID_RE.test(input) || !get(input)) throw new HttpError(400, 'that task type does not exist (any more)');
   return input;
 }
 
 function assertTypeId(id: string): void {
-  if (!TYPE_ID_RE.test(id)) throw new HttpError(400, 'invalid todo type id');
+  if (!TYPE_ID_RE.test(id)) throw new HttpError(400, 'invalid task type id');
 }
 
 interface TypeInput {
@@ -79,7 +79,7 @@ function clean(input: TypeInput, self?: string): { name: string; instructions: s
   const name = input.name.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
   if (!name) throw new HttpError(400, 'name is required');
   if (name.length > MAX_NAME) throw new HttpError(400, `name is longer than ${MAX_NAME} characters`);
-  if (/^none$/i.test(name)) throw new HttpError(400, '"None" is taken: it means a todo with no type');
+  if (/^none$/i.test(name)) throw new HttpError(400, '"None" is taken: it means a task with no type');
   const dupe = db().prepare('SELECT id FROM todo_types WHERE lower(name) = lower(?) AND id != ?').get(name, self ?? '');
   if (dupe) throw new HttpError(400, `there is already a type named "${name}"`);
   if (input.instructions !== undefined && typeof input.instructions !== 'string') throw new HttpError(400, 'instructions must be a string');
@@ -113,7 +113,7 @@ export function addType(input: TypeInput): TodoType {
 /** `isDefault`: true makes it the default, false stops it being one (new todos then get None); absent leaves it. */
 export function updateType(id: string, input: TypeInput): TodoType {
   assertTypeId(id);
-  if (!get(id)) throw new HttpError(404, 'todo type not found');
+  if (!get(id)) throw new HttpError(404, 'task type not found');
   const t = clean(input, id);
   transaction(() => {
     db().prepare('UPDATE todo_types SET name = ?, instructions = ?, mode = ? WHERE id = ?').run(t.name, t.instructions, t.mode, id);
@@ -127,7 +127,7 @@ export function updateType(id: string, input: TypeInput): TodoType {
 export function removeType(id: string): void {
   assertTypeId(id);
   transaction(() => {
-    if (!db().prepare('DELETE FROM todo_types WHERE id = ?').run(id).changes) throw new HttpError(404, 'todo type not found');
+    if (!db().prepare('DELETE FROM todo_types WHERE id = ?').run(id).changes) throw new HttpError(404, 'task type not found');
     db().prepare('UPDATE todos SET type = NULL WHERE type = ?').run(id);
   });
 }

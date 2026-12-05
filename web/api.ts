@@ -200,8 +200,6 @@ export const api = {
     call<Session>('POST', `/api/history/${encodeURIComponent(uid)}/resume`, { conversation, scheme: systemScheme() }),
   sessionArtifacts: (id: string) =>
     call<{ artifacts: Artifact[] }>('GET', `/api/sessions/${encodeURIComponent(id)}/artifacts`),
-  create: (name: string, cwd: string, cont: boolean) =>
-    call<Session>('POST', '/api/sessions', { name, cwd, continue: cont, scheme: systemScheme() }),
   rename: (id: string, name: string) =>
     call<{ id: string; name: string }>('PATCH', `/api/sessions/${encodeURIComponent(id)}`, { name }),
   addProject: (path: string) => call<Project>('POST', '/api/projects', { path }),
@@ -212,7 +210,9 @@ export const api = {
   updateTodo: (id: string, title: string, text: string, type?: string, recurring?: boolean) =>
     call<Todo>('PATCH', `/api/todos/${encodeURIComponent(id)}`, { title, text, type, recurring }),
   removeTodo: (id: string) => call<void>('DELETE', `/api/todos/${encodeURIComponent(id)}`),
-  startTodo: (id: string) => call<Session>('POST', `/api/todos/${encodeURIComponent(id)}/start`, { scheme: systemScheme() }),
+  /** Start a task (todo); `cont`: in the folder's last conversation (`claude --continue`). */
+  startTodo: (id: string, cont = false) =>
+    call<Session>('POST', `/api/todos/${encodeURIComponent(id)}/start`, { scheme: systemScheme(), continue: cont }),
   sessionTodo: (id: string) => call<StartedTodo>('GET', `/api/sessions/${encodeURIComponent(id)}/todo`),
   todoTypes: () => call<{ types: TodoType[] }>('GET', '/api/todo-types'),
   addTodoType: (t: Omit<TodoType, 'id' | 'pos'>) => call<TodoType>('POST', '/api/todo-types', t),

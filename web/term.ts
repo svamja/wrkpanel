@@ -39,7 +39,7 @@ export function termView(root: HTMLElement, id: string): Cleanup {
   todoInfo.el.addEventListener('close', () => term.focus());
   const infoBtn = h(
     'button',
-    { class: 'icon', hidden: true, title: 'Started from a todo: show it', 'aria-label': 'Show the todo this session was started from', onclick: () => todoInfo.open(id) },
+    { class: 'icon', hidden: true, title: 'Show its task', 'aria-label': 'Show the task this session was started from', onclick: () => todoInfo.open(id) },
     'ⓘ',
   );
 

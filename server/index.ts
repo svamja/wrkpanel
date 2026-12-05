@@ -11,7 +11,7 @@ import { closeDb, db } from './db.js';
 import { reorder } from './order.js';
 import { addProject, isProject, listProjects, removeProject } from './projects.js';
 import {
-  listEnded, onHook, reconcile, rename, resumeSession, sessionTodo, sessionView, startSession, syncLive, syncOne, terminate, type StartInput,
+  listEnded, onHook, reconcile, rename, resumeSession, sessionTodo, sessionView, syncLive, syncOne, terminate,
 } from './sessions.js';
 import { claudeTheme, getAppearance, saveAppearance, schemeOf } from './settings.js';
 import { checkInterrupts, forget, handleHook } from './status.js';
@@ -150,14 +150,6 @@ app.post<{ Params: { uid: string }; Body: { conversation?: unknown; scheme?: unk
   return reply.code(201).send(session);
 });
 
-// `scheme` ('dark' | 'light'): what the page shows, for Claude's theme (settings.ts claudeTheme()).
-app.post('/api/sessions', async (req, reply) => {
-  const { name, cwd, continue: cont, scheme } = (req.body ?? {}) as StartInput & { scheme?: unknown }; // never `prompt`: only todos set that
-  const session = await startSession({ name, cwd, continue: cont, theme: claudeTheme(getAppearance(), schemeOf(scheme)) });
-  forget(session.id); // an id can be reused after its old session ended
-  return reply.code(201).send(session);
-});
-
 // Claude Code hooks (claude-hooks.json) post their JSON input here. PostToolUse input includes the
 // tool's output, which can be large, hence the body limit.
 app.post<{ Querystring: { id?: string } }>('/api/hooks', { bodyLimit: 64 * 1024 * 1024 }, async (req, reply) => {
@@ -186,7 +178,7 @@ app.patch<{ Params: { id: string }; Body: { name?: unknown } }>('/api/sessions/:
 // The todo a session was started from (ⓘ on its card). 404 when it wasn't started from one.
 app.get<{ Params: { id: string } }>('/api/sessions/:id/todo', async (req) => {
   const todo = await sessionTodo(req.params.id);
-  if (!todo) throw new HttpError(404, 'session was not started from a todo');
+  if (!todo) throw new HttpError(404, 'session was not started from a task');
   return todo;
 });
 
@@ -223,8 +215,13 @@ app.delete<{ Params: { id: string } }>('/api/todos/:id', async (req, reply) => {
 });
 
 // ▶: start a session from the todo (todo text = first prompt); the todo is removed, unless it is recurring.
-app.post<{ Params: { id: string }; Body: { scheme?: unknown } }>('/api/todos/:id/start', async (req, reply) => {
-  const session = await startTodo(req.params.id, claudeTheme(getAppearance(), schemeOf(req.body?.scheme)));
+// A task (todo) is the only way to start a session. `continue`: start it in the folder's last
+// conversation (`claude --continue`); it applies to this start only and is not kept on the task.
+// `scheme` ('dark' | 'light'): what the page shows, for Claude's theme (settings.ts claudeTheme()).
+app.post<{ Params: { id: string }; Body: { scheme?: unknown; continue?: unknown } }>('/api/todos/:id/start', async (req, reply) => {
+  const cont = req.body?.continue;
+  if (cont !== undefined && typeof cont !== 'boolean') throw new HttpError(400, 'continue must be true or false');
+  const session = await startTodo(req.params.id, claudeTheme(getAppearance(), schemeOf(req.body?.scheme)), cont === true);
   forget(session.id);
   return reply.code(201).send(session);
 });

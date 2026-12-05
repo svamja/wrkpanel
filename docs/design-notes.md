@@ -76,7 +76,7 @@ the code looks the way it does.
     go with the tmux session, but each conversation's `.jsonl` stays on disk until Claude prunes it
     (`cleanupPeriodDays`). The view (`/h/<uid>`) shows that transcript read-only and starts nothing.
     **Resume** runs `claude --resume <session id>` in the record's folder. It revives the same record
-    (same uid, name, todo and artifacts) in a new tmux session, since the old `wp-` id may be taken by then,
+    (same uid, name, task and artifacts) in a new tmux session, since the old `wp-` id may be taken by then,
     and clears the end info. `--resume` continues the same conversation in the same file, so the
     conversation row stays one row.
 

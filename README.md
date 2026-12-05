@@ -5,7 +5,7 @@ see at a glance which ones are working, waiting for you or asking for approval, 
 a full terminal in a browser tab. Sessions run in tmux, so closing the tab or restarting wrkpanel never
 stops Claude.
 
-<img width="1111" height="619" alt="wrkpanel list: usage meter on top, projects with session and todo cards" src="https://github.com/user-attachments/assets/73cc442b-96d7-4214-8c87-c59573557ef0" />
+<img width="1111" height="619" alt="wrkpanel list: usage meter on top, projects with session and task cards" src="https://github.com/user-attachments/assets/73cc442b-96d7-4214-8c87-c59573557ef0" />
 
 
 <img width="1703" height="843" alt="A Claude Code session open as a terminal in a browser tab" src="https://github.com/user-attachments/assets/92972322-8038-4848-970f-8957b59226f0" />
@@ -54,29 +54,31 @@ its sessions or project list.
   **Remove** only drops it from wrkpanel; the folder and any running sessions are left alone, and those
   sessions show under **Other folders**.
 - **Project page**: click a project's name (the **›** next to it) for its own page: its cards (running
-  sessions and todos, in the same order as on the list), and the sessions that ended (latest 100, with how many there are in all). An ended row shows
+  sessions and draft tasks, in the same order as on the list), and the sessions that ended (latest 100, with how many there are in all). An ended row shows
   how it ended (**terminated** in wrkpanel, **exited** when Claude quit, **gone** when killed outside
-  wrkpanel), when, how long it ran, its artifacts and, for a started todo, **ⓘ** with the todo. Ended sessions in a nested project show only on that
+  wrkpanel), when, how long it ran, its artifacts and **ⓘ** with its task. Ended sessions in a nested project show only on that
   project's page, like running ones.
-- **+ New session** in a project: give it a name. Tick "continue last conversation" to start with
-  `claude --continue`.
-- **+ Todo** in a project parks a session for later: a title and a note. It shows as a dashed card in the
-  project; click it to edit, ✕ to delete. **▶ Start** starts a new session named after the title (without opening it: click its card for that), sends
-  the title and note as Claude's first message, and moves the todo onto the session: an **ⓘ** on its
-  card (and in the terminal bar) shows the original title and note. Todos are kept in
-  `wrkpanel.db` (max 12 KB each: the prompt goes through tmux, which refuses longer
-  commands). Removing a project keeps its todos; they show again if you add the folder back.
-  Tick **Recurring** in a todo's dialog to keep it after **▶ Start** (its card shows **↻**): each start
-  opens a new session from it, for work you run again and again.
-- **Todo types**: prebuilt instructions that go with a todo. A todo's **Type** (in its dialog) adds the
+- **+ Task** in a project: a title and a note for Claude. **▶ Start** (or Enter) starts a new session
+  named after the title, sends the title and note as Claude's first message, and opens it in a new tab.
+  A title alone is sent as the message. **Save Draft** parks the task instead: it shows as a dashed
+  **draft** card in the project; click it to edit, ✕ to delete, and its **▶ Start** starts it later
+  (without opening it: click its card for that). Every session starts from a task. Once started, the
+  task moves onto the session: an **ⓘ** on its card (and in the terminal bar) shows the original title
+  and note. Tick **Continue last conversation in this folder** to start with `claude --continue`, so
+  the task goes to the folder's last Claude conversation. This applies only to that **▶ Start** and is
+  not kept on a draft. Tasks are kept in `wrkpanel.db` (max 12 KB each: the prompt goes through tmux,
+  which refuses longer commands). Removing a project keeps its drafts; they show again if you add the
+  folder back. Tick **Recurring** in a task's dialog to keep it as a draft after **▶ Start** (its card
+  shows **↻**): each start opens a new session from it, for work you run again and again.
+- **Task types**: prebuilt instructions that go with a task. A task's **Type** (in its dialog) adds the
   type's instructions after the title and note when it starts, and starts Claude in the type's mode
-  (`--permission-mode plan`, `auto` or `acceptEdits`, or as usual). **Todo types** (top of the page)
-  lists them: click one to edit it, **+ New type** adds one, ★ picks the type new todos get (★ on
-  **None**: new todos get no type). The first start seeds five: Goal (fire and forget) (auto mode),
+  (`--permission-mode plan`, `auto` or `acceptEdits`, or as usual). **Task types** (top of the page)
+  lists them: click one to edit it, **+ New type** adds one, ★ picks the type new tasks get (★ on
+  **None**: new tasks get no type, and Claude starts as usual). The first start seeds five: Goal (fire and forget) (auto mode),
   Goal (plan, review, push) ★ (plan mode), Grilling session, Plan (plan mode) and Artifact creation. They
-  are ordinary types after that: edit or delete them as you like. A todo keeps only which type it has,
-  so editing a type changes the todos not started yet; a started session keeps what it was sent (its
-  card shows the type, ⓘ the instructions). Deleting a type moves its todos to None. The type's
+  are ordinary types after that: edit or delete them as you like. A draft keeps only which type it has,
+  so editing a type changes the drafts not started yet; a started session keeps what it was sent (its
+  card shows the type, ⓘ the instructions). Deleting a type moves its drafts to None. The type's
   instructions count toward the 12 KB limit.
 - **Artifacts**: the claude.ai artifacts (pages and docs) a session published, updated, read or opened.
   A card shows **N artifacts** (click for the links) and the terminal bar an **Artifacts · N** button.
@@ -87,8 +89,8 @@ its sessions or project list.
   before Terminate, and once more when a session ends) and kept in `wrkpanel.db`. Only sessions that report status
   (started by wrkpanel since badges) have a transcript to read. Templates that Claude only looked at
   (Artifact types, quickstart) are not listed.
-- **Card order**: sessions and todos share one order in each project, and nothing reorders them by
-  itself (not status, not activity). A new card goes last; a started todo's session goes first (the
+- **Card order**: sessions and drafts share one order in each project, and nothing reorders them by
+  itself (not status, not activity). A new card goes last; a started task's session goes first (the
   other cards keep their order). Drag a card onto another to move it there (left half: before it, right half: after it); Esc or
   dropping outside the project puts it back. With a card focused, **Alt+←/→** (or ↑/↓) moves it one place.
   The order is kept in `wrkpanel.db`.
@@ -131,11 +133,11 @@ its sessions or project list.
   After that, an ended session can be neither viewed nor resumed.
 - **Resume** (on an ended row, or in its view) starts the session again with `claude --resume` on its
   last conversation, in the same folder. **Resume this conversation** in the view picks one when there
-  were several (after `/clear`). The row turns back into a running card with the same name, todo and
+  were several (after `/clear`). The row turns back into a running card with the same name, task and
   artifacts, and the view's tab becomes its terminal.
 - You can also attach from a real terminal: `tmux -L wrkpanel attach -t wp-<name>`.
 - **Session records**: every session also gets a record in `wrkpanel.db` that outlives tmux: a stable uid
-  (`s-<hex>`, tmux option `@wp_uid`), name, folder, how it started (todo prompt included), every Claude
+  (`s-<hex>`, tmux option `@wp_uid`), name, folder, how it started (its task included), every Claude
   conversation it ran (one per `/clear`), and how it ended: `terminated`, `exited` (Claude quit, with its
   reason) or `gone` (killed outside wrkpanel). Sessions started before records existed are adopted on the
   next list. The project page lists them; `GET /api/history[?project=<path>&limit=<n>]` returns them
@@ -235,7 +237,7 @@ When you file a bug, include `claude --version`.
 
 ```sh
 tmux -L wrkpanel kill-server      # ends every wrkpanel session (and the Claude in it)
-rm -rf ~/.config/wrkpanel         # projects, todos, session records, artifact links
+rm -rf ~/.config/wrkpanel         # projects, tasks, session records, artifact links
 rm -rf wrkpanel                   # the clone
 ```
 
@@ -250,9 +252,9 @@ server/
   sessions.ts  session records: start, terminate, hooks, reconcile (adopt / end), history
   db.ts        SQLite store (wrkpanel.db), migrations, one-time JSON import
   projects.ts  project list
-  todos.ts     todos: parked sessions per project, ▶ starts one
-  todoTypes.ts todo types: instructions + start mode, the default one
-  todo-seeds.ts the todo types a new database starts with
+  todos.ts     tasks (todos in code): a session to start or a draft per project, ▶ starts one
+  todoTypes.ts task types: instructions + start mode, the default one
+  todo-seeds.ts the task types a new database starts with
   settings.ts  Appearance setting; Claude's theme and its --settings file
   order.ts     card order per project
   usage.ts     plan usage from the status line, the user's own status line
@@ -262,8 +264,8 @@ server/
   config.ts    port, socket name, paths
 web/
   main.ts      router: "/" list, "/project?path=" project page, "/s/:id" terminal
-  list.ts      sessions grouped by project, cards; the project page (running, todos, ended)
-  dialogs.ts   Add project / New session / Rename / Todo / Appearance dialogs
+  list.ts      sessions grouped by project, cards; the project page (running, drafts, ended)
+  dialogs.ts   Add project / Task / Rename / Task types / Appearance dialogs
   term.ts      xterm.js view, ✕ / Terminate bar, reconnect
   themes.ts    terminal color presets; the saved Appearance, shared between tabs
   usage.ts     usage batteries

@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **Sessions and todos are now one thing: a Task.** **+ Task** replaces both **+ Todo** and
+  **+ New session**. Its dialog's main button **▶ Start** (Enter) saves the task and starts a session
+  with it as Claude's first message, opening it in a new tab. **Save Draft** parks it as a draft card to
+  start later. Every session now starts from a task; a title alone is sent as the first message.
+- **Continue last conversation in this folder** (`claude --continue`) moved into the Task dialog. It
+  applies to that start only.
+- Todo types are now **Task types**. Cards, ⓘ, the project page ("Drafts · N") and messages say task
+  or draft instead of todo. The API, code and database keep the old names.
+- `POST /api/sessions` (start a session without a task) is gone; `POST /api/todos/<id>/start` takes
+  `continue`.
+
 ## 0.2.0 — 2026-12-02
 
 - **The default port is now 8855** (was 7777). Open http://localhost:8855, or keep the old port with

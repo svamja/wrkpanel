@@ -1,6 +1,6 @@
 import { api, duration, h, tildify, uptime, type Artifact, type EndedSession, type Project, type Session, type Status, type Todo } from './api';
 import {
-  addProjectDialog, appearanceDialog, artifactList, artifactsDialog, newSessionDialog, renameDialog, todoDialog, todoInfoDialog, todoTypesDialog,
+  addProjectDialog, appearanceDialog, artifactList, artifactsDialog, renameDialog, todoDialog, todoInfoDialog, todoTypesDialog,
 } from './dialogs';
 import { endedPath, navigate, openSession, projectPath, sessionPath, type Cleanup } from './main';
 import { usageMeter } from './usage';
@@ -113,7 +113,6 @@ function cardsOf(sessions: Session[], todos: Todo[]): Card[] {
 }
 
 interface Actions {
-  newSession: (p: Project) => void;
   removeProject: (p: Project, todos: number) => void;
   rename: (s: Session) => void;
   todoInfo: (s: Session) => void;
@@ -122,7 +121,7 @@ interface Actions {
   removeTodo: (t: Todo) => void;
   startTodo: (t: Todo, button: HTMLButtonElement) => void;
   artifacts: (s: { name: string; artifacts: Artifact[] }) => void;
-  /** An ended session's first message (its todo). */
+  /** An ended session's first message (its task). */
   prompt: (s: EndedSession) => void;
   /** Start an ended session again (claude --resume on its last conversation). */
   resume: (s: EndedSession, button: HTMLButtonElement) => void;
@@ -147,19 +146,19 @@ function card(s: Session, home: string, project: Project | null, act: Actions): 
       { class: 'card-top' },
       h('div', { class: 'card-name' }, s.name),
       s.todo
-        ? h('button', { class: 'icon info', title: 'Started from a todo: show it', 'aria-label': `Show the todo ${s.name} was started from`, onclick: () => act.todoInfo(s) }, 'ⓘ')
+        ? h('button', { class: 'icon info', title: 'Show its task', 'aria-label': `Show the task ${s.name} was started from`, onclick: () => act.todoInfo(s) }, 'ⓘ')
         : null,
       h('button', { class: 'icon', title: 'Rename', 'aria-label': `Rename ${s.name}`, onclick: () => act.rename(s) }, '✎'),
     ),
     showCwd ? h('div', { class: 'card-cwd', title: s.cwd }, tildify(s.cwd, home)) : null,
-    // The todo's note, kept from its card (the whole note: ⓘ)
+    // The task's note, kept from its card (the whole note: ⓘ)
     s.note ? h('div', { class: 'todo-text' }, s.note) : null,
     h(
       'div',
       { class: 'card-meta' },
       statusBadge(s.status),
       h('span', {}, `up ${uptime(s.created)}`),
-      s.todoType ? h('span', { class: 'type-tag', title: `Todo type: ${s.todoType}` }, s.todoType) : null,
+      s.todoType ? h('span', { class: 'type-tag', title: `Task type: ${s.todoType}` }, s.todoType) : null,
       s.attached > 0 ? attachedBadge(s.attached) : null,
       s.artifacts.length
         ? h(
@@ -172,11 +171,11 @@ function card(s: Session, home: string, project: Project | null, act: Actions): 
   );
 }
 
-/** A parked session: click to edit, ▶ to start it as a new session with the note as the first prompt. */
+/** A draft task: click to edit, ▶ to start it as a new session with the title and note as the first prompt. */
 function todoCard(t: Todo, p: Project, act: Actions): HTMLElement {
   const start = h(
     'button',
-    { class: 'todo-start', title: `Start a session with this todo as the first prompt${t.recurring ? ' (the todo stays: it is recurring)' : ''}` },
+    { class: 'todo-start', title: `Start a session with this task as the first prompt${t.recurring ? ' (the task stays: it is recurring)' : ''}` },
     '▶ Start',
   );
   start.addEventListener('click', () => act.startTodo(t, start));
@@ -184,22 +183,22 @@ function todoCard(t: Todo, p: Project, act: Actions): HTMLElement {
     'div',
     { class: 'card todo', draggable: 'true', 'data-key': t.id },
     // Stretched like .card-link on session cards: the card opens the editor; the buttons sit above it.
-    h('button', { class: 'card-link todo-edit', 'aria-label': `Edit todo ${t.title}`, onclick: () => act.editTodo(p, t) }),
+    h('button', { class: 'card-link todo-edit', 'aria-label': `Edit task ${t.title}`, onclick: () => act.editTodo(p, t) }),
     h(
       'div',
       { class: 'card-top' },
       t.recurring
-        ? h('span', { class: 'recurring', role: 'img', title: 'Recurring: stays here after you start it', 'aria-label': 'Recurring todo' }, '↻')
+        ? h('span', { class: 'recurring', role: 'img', title: 'Recurring: stays here after you start it', 'aria-label': 'Recurring task' }, '↻')
         : null,
       h('div', { class: 'card-name' }, t.title),
-      h('button', { class: 'icon', title: 'Delete todo', 'aria-label': `Delete todo ${t.title}`, onclick: () => act.removeTodo(t) }, '✕'),
+      h('button', { class: 'icon', title: 'Delete draft', 'aria-label': `Delete task ${t.title}`, onclick: () => act.removeTodo(t) }, '✕'),
     ),
     t.text ? h('div', { class: 'todo-text' }, t.text) : null,
     h(
       'div',
       { class: 'card-meta' },
-      h('span', { class: 'todo-tag' }, 'todo'),
-      t.typeName ? h('span', { class: 'type-tag', title: `Todo type: ${t.typeName}` }, t.typeName) : null,
+      h('span', { class: 'todo-tag' }, 'draft'),
+      t.typeName ? h('span', { class: 'type-tag', title: `Task type: ${t.typeName}` }, t.typeName) : null,
       start,
     ),
   );
@@ -240,7 +239,7 @@ function endedRow(s: EndedSession, home: string, project: Project, act: Actions)
       // Opens its conversation, read-only, in a new tab like a session card; Resume is there too.
       h('a', { class: 'ended-name', href: endedPath(s.uid), target: '_blank', title: `${s.name}: show what was said` }, s.name),
       s.prompt
-        ? h('button', { class: 'icon info', title: 'Started from a todo: show it', 'aria-label': `Show the todo ${s.name} was started from`, onclick: () => act.prompt(s) }, 'ⓘ')
+        ? h('button', { class: 'icon info', title: 'Show its task', 'aria-label': `Show the task ${s.name} was started from`, onclick: () => act.prompt(s) }, 'ⓘ')
         : null,
       showCwd ? h('span', { class: 'ended-cwd', title: s.cwd }, tildify(s.cwd, home)) : null,
     ),
@@ -254,7 +253,7 @@ function endedRow(s: EndedSession, home: string, project: Project, act: Actions)
             s.artifacts.length === 1 ? '1 artifact' : `${s.artifacts.length} artifacts`,
           )
         : null,
-      s.typeName ? h('span', { class: 'type-tag', title: `Todo type: ${s.typeName}` }, s.typeName) : null,
+      s.typeName ? h('span', { class: 'type-tag', title: `Task type: ${s.typeName}` }, s.typeName) : null,
       convs > 1 ? h('span', { title: 'Claude conversations it ran (a new one after each /clear)' }, `${convs} conversations`) : null,
       h('span', { class: `end end-${s.endReason}`, title: endTitle(s) }, END_LABEL[s.endReason]),
       h(
@@ -294,7 +293,7 @@ function group(g: Group, home: string, act: Actions, ended?: { sessions: EndedSe
     { class: 'grid' },
     ...(g.cards.length
       ? g.cards.map((c) => (c.kind === 'session' ? card(c.s, home, p, act) : todoCard(c.t, p!, act)))
-      : [h('div', { class: 'empty' }, 'No sessions running.')]),
+      : [h('div', { class: 'empty' }, 'No tasks. + Task starts one.')]),
   );
   act.sortable(grid);
   return h(
@@ -325,13 +324,12 @@ function group(g: Group, home: string, act: Actions, ended?: { sessions: EndedSe
             'div',
             { class: 'project-actions' },
             h('button', { class: 'quiet', title: 'Remove from wrkpanel (folder and sessions are not touched)', onclick: () => act.removeProject(p, g.todos) }, 'Remove'),
-            h('button', { title: 'Park a session for later: a title and a note', onclick: () => act.newTodo(p) }, '+ Todo'),
-            h('button', { onclick: () => act.newSession(p) }, '+ New session'),
+            h('button', { title: 'A title and a note for Claude: start it now, or save it as a draft', onclick: () => act.newTodo(p) }, '+ Task'),
           )
         : null,
     ),
-    // Sessions and todos stay in one grid (one order, drag to rearrange); the heading counts both.
-    page ? h('h3', { class: 'section-head' }, `Running · ${running}${g.todos ? ` · Todos · ${g.todos}` : ''}`) : null,
+    // Sessions and drafts stay in one grid (one order, drag to rearrange); the heading counts both.
+    page ? h('h3', { class: 'section-head' }, `Running · ${running}${g.todos ? ` · Drafts · ${g.todos}` : ''}`) : null,
     grid,
     p && ended ? endedSection(ended, home, p, act) : null,
     p && g.artifacts.length ? projectArtifacts(p, g.artifacts, act) : null,
@@ -427,7 +425,7 @@ function makeSortable(grid: HTMLElement, drag: Drag, commit: (keys: string[] | n
 
 /**
  * The list page (every project and its running sessions), or with `only` the project page: one
- * project's running sessions and todos, and its last ENDED_MAX ended sessions.
+ * project's running sessions and draft tasks, and its last ENDED_MAX ended sessions.
  */
 export function listView(root: HTMLElement, only?: string): Cleanup {
   document.title = 'wrkpanel';
@@ -435,12 +433,11 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
   const status = h('div', { class: 'status' });
 
   const addProject = addProjectDialog(() => refreshNow());
-  const newSession = newSessionDialog((id) => {
-    openSession(id);
-    refreshNow(); // its card, for when this tab comes back into view
-  });
   const rename = renameDialog(() => refreshNow());
-  const todo = todoDialog(() => refreshNow());
+  const todo = todoDialog((startedId) => {
+    if (startedId) openSession(startedId); // started from the dialog: open it, as + New session did
+    refreshNow();
+  });
   const todoInfo = todoInfoDialog();
   const todoTypes = todoTypesDialog(() => refreshNow());
   const artifacts = artifactsDialog();
@@ -481,13 +478,12 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
     artifactsOpen: (p) => openArtifacts.has(p.path),
     setArtifactsOpen: (p, open) => void (open ? openArtifacts.add(p.path) : openArtifacts.delete(p.path)),
     sortable: (grid) => makeSortable(grid, drag, (keys, focus) => void commitOrder(keys, focus)),
-    newSession: (p) => newSession.open(p),
     rename: (s) => rename.open(s.id, s.name),
     todoInfo: (s) => todoInfo.open(s.id),
     newTodo: (p) => todo.open(p),
     editTodo: (p, t) => todo.open(p, t),
     async removeTodo(t) {
-      if (!confirm(`Delete todo "${t.title}"?`)) return;
+      if (!confirm(`Delete the draft "${t.title}"?`)) return;
       try {
         await api.removeTodo(t.id);
       } catch (err) {
@@ -508,7 +504,7 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
       }
     },
     async removeProject(p, todos) {
-      const kept = todos ? ` Its ${todos === 1 ? 'todo is' : `${todos} todos are`} kept and show again if you add the folder back.` : '';
+      const kept = todos ? ` Its ${todos === 1 ? 'draft is' : `${todos} drafts are`} kept and show again if you add the folder back.` : '';
       if (!confirm(`Remove "${p.name}" from wrkpanel?\n\nThe folder is not touched, and running sessions keep running under "Other folders".${kept}`)) return;
       try {
         await api.removeProject(p.path);
@@ -526,7 +522,7 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
   }
 
   function typesButton(): HTMLElement {
-    return h('button', { title: "Prebuilt instructions that go with a todo, and the type new todos get", onclick: () => todoTypes.open() }, 'Todo types');
+    return h('button', { title: 'Prebuilt instructions that go with a task, and the type new tasks get', onclick: () => todoTypes.open() }, 'Task types');
   }
 
   root.append(
@@ -552,7 +548,6 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
       groups,
     ),
     addProject.el,
-    newSession.el,
     rename.el,
     todo.el,
     todoInfo.el,
@@ -643,7 +638,6 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
     clearTimeout(timer);
     document.removeEventListener('visibilitychange', onVisibility);
     addProject.el.remove();
-    newSession.el.remove();
     rename.el.remove();
     todo.el.remove();
     todoInfo.el.remove();

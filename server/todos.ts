@@ -74,7 +74,7 @@ function messageOf(t: Pick<Todo, 'title' | 'text'>, type: TodoType | null): stri
 
 function assertFits(t: Pick<Todo, 'title' | 'text'>, type: TodoType | null): void {
   if (Buffer.byteLength(messageOf(t, type)) <= MAX_PROMPT_BYTES) return;
-  throw new HttpError(400, `todo is too long (max ${MAX_PROMPT_BYTES / 1000} KB${type?.instructions ? `, with the "${type.name}" instructions` : ''})`);
+  throw new HttpError(400, `task is too long (max ${MAX_PROMPT_BYTES / 1000} KB${type?.instructions ? `, with the "${type.name}" instructions` : ''})`);
 }
 
 type TodoInput = { title?: unknown; text?: unknown; type?: unknown; recurring?: unknown };
@@ -101,7 +101,7 @@ function clean(input: TodoInput): { title: string; text: string } {
 }
 
 function assertTodoId(id: string): void {
-  if (!TODO_ID_RE.test(id)) throw new HttpError(400, 'invalid todo id');
+  if (!TODO_ID_RE.test(id)) throw new HttpError(400, 'invalid task id');
 }
 
 /** Todos in card order (pos); the page merges them with the sessions by pos. */
@@ -128,7 +128,7 @@ export function addTodo(project: string, input: TodoInput): Todo {
 export function updateTodo(id: string, input: TodoInput): Todo {
   assertTodoId(id);
   const old = get(id);
-  if (!old) throw new HttpError(404, 'todo not found');
+  if (!old) throw new HttpError(404, 'task not found');
   const { title, text } = clean(input);
   const type = input.type === undefined ? old.type : resolveTypeId(input.type);
   const recurring = recurringOf(input, old.recurring);
@@ -136,14 +136,14 @@ export function updateTodo(id: string, input: TodoInput): Todo {
   const { changes } = db()
     .prepare('UPDATE todos SET title = ?, text = ?, type = ?, recurring = ? WHERE id = ?')
     .run(title, text, type, recurring ? 1 : 0, id);
-  if (!changes) throw new HttpError(404, 'todo not found');
+  if (!changes) throw new HttpError(404, 'task not found');
   return get(id)!;
 }
 
 export function removeTodo(id: string): void {
   assertTodoId(id);
   const { changes } = db().prepare('DELETE FROM todos WHERE id = ?').run(id);
-  if (!changes) throw new HttpError(404, 'todo not found');
+  if (!changes) throw new HttpError(404, 'task not found');
 }
 
 /**
@@ -153,20 +153,21 @@ export function removeTodo(id: string): void {
  * deleted before the (slow) tmux calls, so a double click or a second tab can't start it twice, and
  * put back if the session fails to start. A recurring todo is left as it is (each start is a new
  * session; the page disables ▶ while one starts). The session's card goes first in the project.
+ * `cont`: start in the folder's last conversation (`claude --continue`), with the todo as the next message.
  */
-export async function startTodo(id: string, theme?: ClaudeTheme): Promise<Session> {
+export async function startTodo(id: string, theme?: ClaudeTheme, cont = false): Promise<Session> {
   assertTodoId(id);
   const todo = get(id);
-  if (!todo) throw new HttpError(404, 'todo not found');
+  if (!todo) throw new HttpError(404, 'task not found');
   const type = typeOf(todo.type);
   assertFits(todo, type);
   const start = () =>
     startSession({
-      name: todo.title, cwd: todo.project, prompt: promptOf(todo), message: messageOf(todo, type), todoId: todo.id, front: true, theme,
+      name: todo.title, cwd: todo.project, prompt: promptOf(todo), message: messageOf(todo, type), todoId: todo.id, front: true, theme, continue: cont,
       type: type && { name: type.name, instructions: type.instructions, mode: type.mode },
     });
   if (todo.recurring) return start();
-  if (!db().prepare('DELETE FROM todos WHERE id = ?').run(id).changes) throw new HttpError(404, 'todo not found');
+  if (!db().prepare('DELETE FROM todos WHERE id = ?').run(id).changes) throw new HttpError(404, 'task not found');
   try {
     return await start();
   } catch (err) {

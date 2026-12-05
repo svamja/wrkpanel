@@ -39,7 +39,7 @@ export function historyView(root: HTMLElement, uid: string): Cleanup {
   const scroller = h('div', { class: 'transcript-wrap' }, body);
 
   const todoInfo = todoInfoDialog();
-  const infoBtn = h('button', { class: 'icon', hidden: true, title: 'Started from a todo: show it', 'aria-label': 'Show the todo this session was started from' }, 'ⓘ');
+  const infoBtn = h('button', { class: 'icon', hidden: true, title: 'Show its task', 'aria-label': 'Show the task this session was started from' }, 'ⓘ');
   const artifacts = artifactsDialog();
   const artifactsBtn = h('button', { class: 'quiet', hidden: true, title: 'claude.ai artifacts this session published, updated or read' }, 'Artifacts');
   const resumeBtn = h('button', { class: 'primary', disabled: true, title: 'Start this session again with claude --resume' }, 'Resume');
