@@ -5,7 +5,7 @@ see at a glance which ones are working, waiting for you or asking for approval, 
 a full terminal in a browser tab. Sessions run in tmux, so closing the tab or restarting wrkpanel never
 stops Claude.
 
-<img width="1280" height="720" alt="0-2183644213277136344" src="https://github.com/user-attachments/assets/1f6c1bd1-bd95-4d12-b5c6-0172708dbab2" />
+<img width="1280" height="720" alt="ezgif-48c11b9ccecd85df" src="https://github.com/user-attachments/assets/2b059407-b760-4a43-a893-55d482e188dd" />
 
 
 
