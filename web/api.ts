@@ -204,6 +204,8 @@ export const api = {
     call<{ id: string; name: string }>('PATCH', `/api/sessions/${encodeURIComponent(id)}`, { name }),
   addProject: (path: string) => call<Project>('POST', '/api/projects', { path }),
   removeProject: (path: string) => call<void>('DELETE', `/api/projects?path=${encodeURIComponent(path)}`),
+  /** Drag and drop: every project's path, in the new order. */
+  reorderProjects: (paths: string[]) => call<void>('PUT', '/api/projects/order', { paths }),
   /** `type`: a todo type's id, '' for none; undefined: the default type (add) or the todo's own (update). */
   addTodo: (project: string, title: string, text: string, type?: string, recurring?: boolean) =>
     call<Todo>('POST', '/api/todos', { project, title, text, type, recurring }),

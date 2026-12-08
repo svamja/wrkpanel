@@ -69,6 +69,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 /* ---------- projects ---------- */
 .groups { display: flex; flex-direction: column; gap: 28px; }
 .project-head {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -89,6 +90,22 @@ button:disabled { opacity: 0.5; cursor: default; }
   text-align: left;
 }
 .project-actions { display: flex; gap: 4px; flex: none; }
+/* list page: drag a project by its heading; the grip sits in the left gutter and shows on hover */
+.project-head[draggable='true'] { cursor: grab; }
+.project-head[draggable='true'] button, .project-head[draggable='true'] a { cursor: pointer; }
+.project-grip {
+  position: absolute;
+  left: -15px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 12px;
+  line-height: 1;
+  color: var(--muted);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.project-head:hover .project-grip { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .project-grip { transition: none; } }
 .project .empty { padding: 14px 16px; border: 1px dashed var(--line); border-radius: 10px; font-size: 14px; }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
@@ -472,7 +489,7 @@ button.type-open:focus-visible { outline: 2px solid var(--accent); }
 }
 
 /* drag and drop: the card being dragged stays in the grid as a faded placeholder */
-.card.dragging { opacity: 0.35; }
+.card.dragging, .project.dragging { opacity: 0.35; }
 
 /* ---------- usage meter (usage.ts): Week and Session columns, time battery over usage battery ---------- */
 .usage {

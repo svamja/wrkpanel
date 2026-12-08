@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Reorder projects**: drag a project by its heading on the list page, or press **Alt+↑/↓** with its
+  name focused. Projects used to be sorted by name; they keep that order until you move one, and a new
+  project now goes last. `PUT /api/projects/order` takes `{ paths }`.
+
 ## 0.3.1 — 2026-12-06
 
 - **▶ Start** in the Task dialog starts the session without opening a new tab, like a draft's ▶ Start.

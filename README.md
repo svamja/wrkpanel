@@ -127,6 +127,10 @@ its sessions or project list.
   other cards keep their order). Drag a card onto another to move it there (left half: before it, right half: after it); Esc or
   dropping outside the project puts it back. With a card focused, **Alt+←/→** (or ↑/↓) moves it one place.
   The order is kept in `wrkpanel.db`.
+- **Project order**: drag a project by its heading (a ⠿ grip shows on hover) to move it up or down the
+  list page; Esc or dropping outside the list puts it back. With a project's name focused, **Alt+↑/↓**
+  moves it one place. A new project goes last; "Other folders" always stays at the bottom. The order is
+  kept in `wrkpanel.db`.
 - **Usage** (top of the page): your plan limits as four batteries that drain toward empty. **Week** and
   **Session** sit side by side, each with its time battery over its quota battery so the bars line up.
   **Week**: 7 bars of time (one a day) and 7 of quota left. **Session**: 5 bars of time (one an hour) and

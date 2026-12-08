@@ -296,12 +296,17 @@ function group(g: Group, home: string, act: Actions, ended?: { sessions: EndedSe
       : [h('div', { class: 'empty' }, 'No tasks. + Task starts one.')]),
   );
   act.sortable(grid);
+  // On the list page a project moves by dragging its heading (see makeProjectsSortable); "Other folders" stays last.
+  const movable = !page && !!p;
   return h(
     'section',
-    { class: page ? 'project project-page' : 'project' },
+    { class: page ? 'project project-page' : 'project', 'data-path': movable && p ? p.path : false },
     h(
       'header',
-      { class: 'project-head' },
+      { class: 'project-head', draggable: movable ? 'true' : false },
+      movable
+        ? h('span', { class: 'project-grip', title: 'Drag to move the project (or Alt+↑/↓ with its name focused)', 'aria-hidden': 'true' }, '⠿')
+        : null,
       h(
         'div',
         { class: 'project-title' },
@@ -312,7 +317,8 @@ function group(g: Group, home: string, act: Actions, ended?: { sessions: EndedSe
               {},
               h(
                 'a',
-                { class: 'project-link', href: projectPath(p.path), 'data-nav': true, title: 'Open the project: running and ended sessions' },
+                // Not draggable itself: a drag moves the whole project (see makeProjectsSortable).
+                { class: 'project-link', href: projectPath(p.path), 'data-nav': true, draggable: 'false', title: 'Open the project: running and ended sessions' },
                 p.name,
                 h('span', { class: 'project-arrow', 'aria-hidden': 'true' }, '›'),
               ),
@@ -341,9 +347,11 @@ function keysOf(grid: HTMLElement): string[] {
   return [...grid.children].map((el) => (el as HTMLElement).dataset.key).filter((k): k is string => !!k);
 }
 
-/** The card being dragged; the list holds off re-rendering while it is set. */
+/** The card or project being dragged; the list holds off re-rendering while either is set. */
 interface Drag {
   card: HTMLElement | null;
+  /** A project's section on the list page. */
+  project: HTMLElement | null;
 }
 
 /**
@@ -423,6 +431,91 @@ function makeSortable(grid: HTMLElement, drag: Drag, commit: (keys: string[] | n
   });
 }
 
+/** The paths of the list page's projects, in page order ("Other folders" has none). */
+function pathsOf(groups: HTMLElement): string[] {
+  return [...groups.children].map((el) => (el as HTMLElement).dataset.path).filter((p): p is string => !!p);
+}
+
+/**
+ * Reorder the list page's projects by dragging their headings: the project moves in the page as it is
+ * dragged over the others (before one when over its top half, after it when over its bottom half); on
+ * drop `commit` gets the new order. Esc or a drop outside the list puts it back. Alt+↑/↓ with a
+ * project's name focused moves it one place. "Other folders" is not a project and stays last.
+ */
+function makeProjectsSortable(groups: HTMLElement, drag: Drag, commit: (paths: string[] | null, focus?: string) => void): void {
+  let before: string[] = [];
+  let dropped = false;
+  const projectAt = (t: EventTarget | null) => {
+    const sec = t instanceof Element ? t.closest<HTMLElement>('.project[data-path]') : null;
+    return sec && sec.parentElement === groups ? sec : null;
+  };
+  /** The project before or after `sec`, skipping "Other folders". */
+  const neighbour = (sec: HTMLElement, dir: number) => {
+    const el = dir < 0 ? sec.previousElementSibling : sec.nextElementSibling;
+    return el instanceof HTMLElement && el.dataset.path ? el : null;
+  };
+
+  groups.addEventListener('dragstart', (e) => {
+    const head = e.target instanceof Element ? e.target.closest('.project-head') : null;
+    const sec = head && projectAt(head);
+    if (!sec || !e.dataTransfer) return;
+    drag.project = sec;
+    before = pathsOf(groups);
+    dropped = false;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('application/x-wrkpanel-project', sec.dataset.path!); // Firefox drags nothing without data
+    requestAnimationFrame(() => drag.project === sec && sec.classList.add('dragging')); // after the browser took the drag image
+  });
+
+  groups.addEventListener('dragover', (e) => {
+    const sec = drag.project;
+    if (!sec) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    const over = projectAt(e.target);
+    if (!over || over === sec) return;
+    const r = over.getBoundingClientRect();
+    const ref = e.clientY > r.top + r.height / 2 ? over.nextElementSibling : over; // insert before this (null: at the end)
+    if (ref !== sec && ref !== sec.nextElementSibling) groups.insertBefore(sec, ref);
+  });
+
+  groups.addEventListener('drop', (e) => {
+    if (!drag.project) return;
+    e.preventDefault();
+    dropped = true;
+  });
+
+  groups.addEventListener('dragend', () => {
+    const sec = drag.project;
+    if (!sec) return;
+    drag.project = null;
+    sec.classList.remove('dragging');
+    const after = pathsOf(groups);
+    if (dropped && after.join('\0') !== before.join('\0')) return commit(after);
+    if (!dropped) {
+      const byPath = new Map([...groups.children].map((el) => [(el as HTMLElement).dataset.path, el]));
+      const other = [...groups.children].filter((el) => !(el as HTMLElement).dataset.path); // "Other folders"
+      for (const p of before) groups.append(byPath.get(p)!);
+      groups.append(...other);
+    }
+    commit(null);
+  });
+
+  groups.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const dir = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+    const head = e.target instanceof Element ? e.target.closest('.project-head') : null;
+    const sec = head && projectAt(head);
+    if (!dir || !sec) return;
+    e.preventDefault();
+    const other = neighbour(sec, dir);
+    if (!other) return;
+    groups.insertBefore(sec, dir < 0 ? other : other.nextElementSibling);
+    (e.target as HTMLElement).focus(); // moving it in the page dropped the focus
+    commit(pathsOf(groups), sec.dataset.path);
+  });
+}
+
 /**
  * The list page (every project and its running sessions), or with `only` the project page: one
  * project's running sessions and draft tasks, and its last ENDED_MAX ended sessions.
@@ -441,9 +534,11 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
   const artifacts = artifactsDialog();
   const appearance = appearanceDialog({ sample: true }); // no terminal here: the dialog shows a sample
   const openArtifacts = new Set<string>(); // project paths
-  const drag: Drag = { card: null };
+  const drag: Drag = { card: null, project: null };
   /** A card moved with the keyboard: focus it again once the list re-renders. */
   let refocus: string | null = null;
+  /** A project moved with the keyboard (its path): focus its name again once the list re-renders. */
+  let refocusProject: string | null = null;
 
   /** A grid's new card order (null: the drag was undone): save it, then show what the server has. */
   async function commitOrder(keys: string[] | null, focus?: string): Promise<void> {
@@ -458,6 +553,21 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
     }
     refreshNow();
   }
+
+  /** The projects' new order (null: the drag was undone): save it, then show what the server has. */
+  async function commitProjectOrder(paths: string[] | null, focus?: string): Promise<void> {
+    if (paths) {
+      refocusProject = focus ?? null;
+      try {
+        await api.reorderProjects(paths);
+      } catch (err) {
+        alert(`Reorder failed: ${(err as Error).message}`);
+        lastKey = ''; // the page shows the new order: draw the saved one again
+      }
+    }
+    refreshNow();
+  }
+  if (!only) makeProjectsSortable(groups, drag, (paths, focus) => void commitProjectOrder(paths, focus));
 
   const act: Actions = {
     artifacts: (s) => artifacts.open(`Artifacts in ${s.name}`, s.artifacts),
@@ -582,8 +692,8 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
         links.map((a) => [a.url, a.title, a.cwds, uptime(a.last)]),
         ended && [ended.total, ended.sessions.map((s) => [s.uid, s.name, s.endReason, uptime(s.ended), s.artifacts.map((a) => [a.url, a.title]), s.conversations.length])],
       ]);
-      // Not mid-drag: that would drop the card being dragged. The drop refreshes again.
-      if (key !== lastKey && !drag.card) {
+      // Not mid-drag: that would drop the card or project being dragged. The drop refreshes again.
+      if (key !== lastKey && !drag.card && !drag.project) {
         lastKey = key;
         const list = groupSessions(projects, sessions, todos, links);
         if (only) {
@@ -603,6 +713,11 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
           const moved = [...groups.querySelectorAll<HTMLElement>('.card[data-key]')].find((c) => c.dataset.key === refocus);
           if (document.activeElement === document.body) moved?.querySelector<HTMLElement>('.card-link')?.focus();
           refocus = null;
+        }
+        if (refocusProject) {
+          const moved = [...groups.querySelectorAll<HTMLElement>('.project[data-path]')].find((p) => p.dataset.path === refocusProject);
+          if (document.activeElement === document.body) moved?.querySelector<HTMLElement>('.project-link')?.focus();
+          refocusProject = null;
         }
       }
     } catch (err) {

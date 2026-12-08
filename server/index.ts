@@ -9,7 +9,7 @@ import { bridge, killAllAttach } from './attach.js';
 import { DB_FILE, DEV, DEV_PORT, HOST, ID_RE, PORT, UID_RE, WEB_DIR } from './config.js';
 import { closeDb, db } from './db.js';
 import { reorder } from './order.js';
-import { addProject, isProject, listProjects, removeProject } from './projects.js';
+import { addProject, isProject, listProjects, removeProject, reorderProjects } from './projects.js';
 import {
   listEnded, onHook, reconcile, rename, resumeSession, sessionTodo, sessionView, syncLive, syncOne, terminate,
 } from './sessions.js';
@@ -189,6 +189,12 @@ app.delete<{ Params: { id: string } }>('/api/sessions/:id', async (req, reply) =
 
 app.post<{ Body: { path?: unknown } }>('/api/projects', async (req, reply) => {
   return reply.code(201).send(addProject(req.body?.path));
+});
+
+// Drag and drop on the list page: every project's path, in the new order.
+app.put<{ Body: { paths?: unknown } }>('/api/projects/order', async (req, reply) => {
+  reorderProjects(req.body?.paths);
+  return reply.code(204).send();
 });
 
 // The path goes in the query: a DELETE body is unusual enough that some clients drop it.

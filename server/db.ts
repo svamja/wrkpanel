@@ -128,7 +128,7 @@ const MIGRATIONS: ((db: DatabaseSync) => void)[] = [
  * user_version: work on another branch can take the same migration number, and a database migrated
  * by that branch must still get these. `fill` sets the column on the rows already there.
  */
-const COLUMNS: { table: string; column: string; def: string; fill?: string }[] = [
+const COLUMNS: { table: string; column: string; def: string; fill?: string | ((db: DatabaseSync) => void) }[] = [
   // Card order: sessions and todos share one order within a project (the list page sorts the cards
   // by pos, see order.ts). Existing cards keep their creation order; a new card goes last.
   { table: 'sessions', column: 'pos', def: 'REAL NOT NULL DEFAULT 0', fill: 'UPDATE sessions SET pos = created' },
@@ -141,7 +141,18 @@ const COLUMNS: { table: string; column: string; def: string; fill?: string }[] =
   { table: 'sessions', column: 'type_name', def: 'TEXT' },
   { table: 'sessions', column: 'type_text', def: 'TEXT' },
   { table: 'sessions', column: 'type_mode', def: 'TEXT' },
+  // Project order on the list page, lowest first (projects.ts). Existing projects keep the order they
+  // had, by name; a new project goes last.
+  { table: 'projects', column: 'pos', def: 'REAL NOT NULL DEFAULT 0', fill: fillProjectPos },
 ];
+
+/** Number the projects 1, 2, 3… in the order the list page used to show them: by name, then path. */
+function fillProjectPos(db: DatabaseSync): void {
+  const rows = db.prepare('SELECT path, name FROM projects').all() as { path: string; name: string }[];
+  rows.sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path));
+  const set = db.prepare('UPDATE projects SET pos = ? WHERE path = ?');
+  rows.forEach((r, i) => set.run(i + 1, r.path));
+}
 
 function addColumns(db: DatabaseSync): void {
   for (const c of COLUMNS) {
@@ -149,7 +160,8 @@ function addColumns(db: DatabaseSync): void {
     if (cols.some((r) => r.name === c.column)) continue;
     tx(db, () => {
       db.exec(`ALTER TABLE ${c.table} ADD COLUMN ${c.column} ${c.def}`);
-      if (c.fill) db.exec(c.fill);
+      if (typeof c.fill === 'string') db.exec(c.fill);
+      else c.fill?.(db);
     });
   }
 }
