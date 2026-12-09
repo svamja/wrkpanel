@@ -54,7 +54,12 @@ export interface Todo {
   typeName: string | null;
   /** Stays on the list after ▶ Start, so it can start more sessions. */
   recurring: boolean;
+  /** `claude --model` for its sessions, or null for Claude's default. */
+  model: string | null;
 }
+
+/** Models the Task dialog offers (`claude --model` aliases for the latest of each); '' = Claude's default. */
+export const MODEL_LABEL: Record<string, string> = { '': 'Default', fable: 'Fable', opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' };
 
 /** `claude --permission-mode` a todo type starts Claude in; '' = as usual. */
 export type StartMode = '' | 'plan' | 'auto' | 'acceptEdits';
@@ -77,6 +82,8 @@ export interface StartedTodo {
   title: string;
   text: string;
   type: { name: string; instructions: string; mode: string } | null;
+  /** The model it was started with, or null for Claude's default. */
+  model: string | null;
 }
 
 /** A session whose tmux session is gone; its record is kept (the project page's "Ended" list). */
@@ -93,6 +100,8 @@ export interface EndedSession {
   typeName: string | null;
   typeText: string | null;
   typeMode: string | null;
+  /** The model it was started with, or null for Claude's default. */
+  model: string | null;
   /** Unix ms */
   created: number;
   ended: number;
@@ -206,11 +215,14 @@ export const api = {
   removeProject: (path: string) => call<void>('DELETE', `/api/projects?path=${encodeURIComponent(path)}`),
   /** Drag and drop: every project's path, in the new order. */
   reorderProjects: (paths: string[]) => call<void>('PUT', '/api/projects/order', { paths }),
-  /** `type`: a todo type's id, '' for none; undefined: the default type (add) or the todo's own (update). */
-  addTodo: (project: string, title: string, text: string, type?: string, recurring?: boolean) =>
-    call<Todo>('POST', '/api/todos', { project, title, text, type, recurring }),
-  updateTodo: (id: string, title: string, text: string, type?: string, recurring?: boolean) =>
-    call<Todo>('PATCH', `/api/todos/${encodeURIComponent(id)}`, { title, text, type, recurring }),
+  /**
+   * `type`: a todo type's id, '' for none; undefined: the default type (add) or the todo's own (update).
+   * `model`: a `claude --model` name, '' for Claude's default; undefined: the default (add) or the todo's own (update).
+   */
+  addTodo: (project: string, title: string, text: string, type?: string, recurring?: boolean, model?: string) =>
+    call<Todo>('POST', '/api/todos', { project, title, text, type, recurring, model }),
+  updateTodo: (id: string, title: string, text: string, type?: string, recurring?: boolean, model?: string) =>
+    call<Todo>('PATCH', `/api/todos/${encodeURIComponent(id)}`, { title, text, type, recurring, model }),
   removeTodo: (id: string) => call<void>('DELETE', `/api/todos/${encodeURIComponent(id)}`),
   /** Start a task (todo); `cont`: in the folder's last conversation (`claude --continue`). */
   startTodo: (id: string, cont = false) =>

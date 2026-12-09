@@ -5,6 +5,9 @@
 - **Reorder projects**: drag a project by its heading on the list page, or press **Alt+↑/↓** with its
   name focused. Projects used to be sorted by name; they keep that order until you move one, and a new
   project now goes last. `PUT /api/projects/order` takes `{ paths }`.
+- **Model** in the Task dialog: Default (Claude's own), Fable, Opus, Sonnet or Haiku, passed as
+  `claude --model`. A task keeps its model; a resumed session starts with the model it had. ⓘ shows it.
+  `POST`/`PATCH /api/todos` take `model` (an alias or a full model name; `''` or `null` for the default).
 
 ## 0.3.1 — 2026-12-06
 

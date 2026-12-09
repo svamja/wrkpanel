@@ -61,6 +61,8 @@ export interface SessionRecord {
   typeName: string | null;
   typeText: string | null;
   typeMode: string | null;
+  /** `claude --model` it was started with (a todo's model); null: Claude's default. Resume uses it again. */
+  model: string | null;
 }
 
 export interface Conversation {
@@ -73,7 +75,7 @@ export interface Conversation {
 
 const SELECT = `SELECT uid, tmux_id AS tmuxId, name, cwd, origin, origin_ref AS originRef, prompt, state, created,
   ended, end_reason AS endReason, end_detail AS endDetail, pos, type_name AS typeName, type_text AS typeText,
-  type_mode AS typeMode FROM sessions`;
+  type_mode AS typeMode, model FROM sessions`;
 
 /** How long after a SessionEnd hook to look whether the tmux session went away. */
 const EXIT_CHECK_MS = 2000;
@@ -103,12 +105,12 @@ function insert(r: SessionRecord): void {
   db()
     .prepare(
       `INSERT INTO sessions (uid, tmux_id, name, cwd, origin, origin_ref, prompt, state, created, ended, end_reason, end_detail, pos,
-         type_name, type_text, type_mode)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         type_name, type_text, type_mode, model)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       r.uid, r.tmuxId, r.name, r.cwd, r.origin, r.originRef, r.prompt, r.state, r.created, r.ended, r.endReason, r.endDetail, r.pos,
-      r.typeName, r.typeText, r.typeMode,
+      r.typeName, r.typeText, r.typeMode, r.model,
     );
 }
 
@@ -197,6 +199,8 @@ export interface StartInput {
   message?: string;
   /** The todo's type, kept on the record; its mode starts Claude in that permission mode. */
   type?: { name: string; instructions: string; mode: StartMode } | null;
+  /** `claude --model` (the todo's model); absent: Claude's default. */
+  model?: string;
   /** The todo being started. */
   todoId?: string;
   /** Put the card first among its project's cards (a started todo). Default: last. */
@@ -220,12 +224,13 @@ export async function startSession(input: StartInput): Promise<Session> {
       origin: input.prompt ? 'todo' : 'manual', originRef: input.todoId ?? null, prompt: input.prompt ?? null,
       state: 'running', created: Date.now(), ended: null, endReason: null, endDetail: null, pos,
       typeName: input.type?.name ?? null, typeText: input.type?.instructions ?? null, typeMode: input.type?.mode ?? null,
+      model: input.model || null,
     };
     insert(rec);
     try {
       const session = await tmux.createSession({
         id, uid, name, cwd, continue: input.continue === true, prompt: input.message ?? input.prompt, mode: input.type?.mode,
-        settings: settingsFileFor(input.theme),
+        model: input.model || undefined, settings: settingsFileFor(input.theme),
       });
       return { ...session, note: notePreview(rec), todoType: rec.typeName ?? '', pos };
     } catch (err) {
@@ -314,7 +319,8 @@ export async function resumeSession(uid: string, conversation?: unknown, theme?:
     if (!changes) throw new HttpError(409, 'session is already running');
     try {
       const session = await tmux.createSession({
-        id, uid, name: rec.name, cwd, continue: false, resume: conv.claudeSessionId, settings: settingsFileFor(theme),
+        id, uid, name: rec.name, cwd, continue: false, resume: conv.claudeSessionId, model: rec.model ?? undefined,
+        settings: settingsFileFor(theme),
       });
       return { ...session, todo: rec.origin === 'todo', note: notePreview(rec), todoType: rec.typeName ?? '', pos: now };
     } catch (err) {
@@ -356,6 +362,8 @@ export interface StartedTodo {
   text: string;
   /** The todo's type when it started, or null. */
   type: { name: string; instructions: string; mode: string } | null;
+  /** The model it was started with, or null for Claude's default. */
+  model: string | null;
 }
 
 /** The todo a live session was started from, or null. */
@@ -365,7 +373,7 @@ export async function sessionTodo(id: string): Promise<StartedTodo | null> {
   if (!rec || !(await tmux.sessionExists(id))) throw new HttpError(404, 'session not found');
   if (rec.origin !== 'todo' || !rec.prompt) return null;
   const type = rec.typeName === null ? null : { name: rec.typeName, instructions: rec.typeText ?? '', mode: rec.typeMode ?? '' };
-  return { ...splitPrompt(rec.prompt), type };
+  return { ...splitPrompt(rec.prompt), type, model: rec.model };
 }
 
 // ---------- hooks ----------
@@ -422,7 +430,7 @@ async function adopt(s: Session): Promise<SessionRecord> {
     uid, tmuxId: s.id, name: s.name, cwd: s.cwd,
     origin: prompt ? 'todo' : 'manual', originRef: null, prompt,
     state: 'running', created: s.created, ended: null, endReason: null, endDetail: null, pos: s.created,
-    typeName: null, typeText: null, typeMode: null,
+    typeName: null, typeText: null, typeMode: null, model: null,
   };
   insert(rec);
   if (!s.uid) await tmux.setUid(s.id, uid).catch(() => {}); // gone already: the next reconcile ends it

@@ -1,5 +1,5 @@
 import {
-  api, artifactName, h, MODE_LABEL, tildify, uptime,
+  api, artifactName, h, MODE_LABEL, MODEL_LABEL, tildify, uptime,
   type Appearance, type Artifact, type EndedSession, type Project, type Scheme, type Session, type StartedTodo, type StartMode, type Todo, type TodoType,
 } from './api';
 import {
@@ -120,14 +120,15 @@ export function renameDialog(onRenamed: (id: string, name: string) => void): {
 }
 
 const modeLabel = (mode: string) => MODE_LABEL[mode as StartMode] ?? mode;
+const modelLabel = (model: string | null) => (model ? (MODEL_LABEL[model] ?? model) : 'Default');
 
 /**
- * Add or edit a task (a todo in the code and the API): a title, a note and a type, under a project. A
+ * Add or edit a task (a todo in the code and the API): a title, a note, a type and a model, under a project. A
  * task is the only way to start a session. "▶ Start" (Enter, ⌘/Ctrl+Enter in the note) saves it and
  * starts a session with it as the first prompt; "Save Draft" parks it as a card, whose ▶ starts it
  * later. `onSaved` gets the started session's id, or nothing for a draft. "Continue last conversation"
  * applies to this start only and is not kept on the draft. The Type list is fetched on open; a new
- * task starts on the default type.
+ * task starts on the default type. Model is unset by default: Claude starts with its own default model.
  */
 export function todoDialog(onSaved: (startedId?: string) => void): {
   el: HTMLDialogElement;
@@ -137,6 +138,14 @@ export function todoDialog(onSaved: (startedId?: string) => void): {
   const text = h('textarea', { name: 'text', rows: '8', placeholder: 'Details for Claude: what to do, where to look, how to check it' });
   const type = h('select', { name: 'type' });
   const hint = h('div', { class: 'type-hint' });
+  const model = h('select', { name: 'model', title: 'claude --model; Default leaves it to Claude' });
+  /** The options, plus `current` when it is a model the list doesn't offer (set through the API). */
+  function fillModels(current: string): void {
+    const names = Object.keys(MODEL_LABEL);
+    if (!names.includes(current)) names.push(current);
+    model.replaceChildren(...names.map((m) => h('option', { value: m, selected: m === current }, modelLabel(m))));
+  }
+  fillModels('');
   const recurring = h('input', { type: 'checkbox', name: 'recurring' });
   const cont = h('input', { type: 'checkbox', name: 'continue' });
   let project: Project | null = null;
@@ -148,6 +157,7 @@ export function todoDialog(onSaved: (startedId?: string) => void): {
     fields: [
       h('label', {}, 'Title', title),
       h('label', {}, 'Type', type, hint),
+      h('label', {}, 'Model', model),
       h('label', {}, 'Note', text),
       h('label', { class: 'check', title: 'Each ▶ Start opens a new session and the task stays here as a draft' }, recurring, '↻ Recurring: keep this task after starting it'),
       h(
@@ -160,8 +170,8 @@ export function todoDialog(onSaved: (startedId?: string) => void): {
     async onSubmit(close, draft) {
       const t = types ? type.value : undefined;
       let saved: Todo | null = null;
-      if (editing) saved = await api.updateTodo(editing.id, title.value, text.value, t, recurring.checked);
-      else if (project) saved = await api.addTodo(project.path, title.value, text.value, t, recurring.checked);
+      if (editing) saved = await api.updateTodo(editing.id, title.value, text.value, t, recurring.checked, model.value);
+      else if (project) saved = await api.addTodo(project.path, title.value, text.value, t, recurring.checked, model.value);
       if (!saved) return;
       editing = saved; // a failed start below leaves it saved: pressing again updates, not adds
       if (draft) {
@@ -214,6 +224,7 @@ export function todoDialog(onSaved: (startedId?: string) => void): {
       type.disabled = true;
       hint.textContent = '';
       d.open(todo ? 'Edit task' : `New task in ${p.name}`);
+      fillModels(todo?.model ?? ''); // after open(): form.reset() would put back the first fill's choice
       if (todo) {
         // after open(): form.reset() would clear them
         title.value = todo.title;
@@ -409,7 +420,7 @@ export function todoTypesDialog(onChanged: () => void): { el: HTMLDialogElement;
 }
 
 /** What an ended session's record keeps of the task it was started from. */
-type StartedFrom = Pick<EndedSession, 'prompt' | 'typeName' | 'typeText' | 'typeMode'>;
+type StartedFrom = Pick<EndedSession, 'prompt' | 'typeName' | 'typeText' | 'typeMode' | 'model'>;
 
 /**
  * Read-only: the task a session was started from, with its type as it was then (ⓘ on its card and in
@@ -442,7 +453,7 @@ export function todoInfoDialog(): { el: HTMLDialogElement; open: (sessionId: str
     body.textContent = t.text || 'No note.';
     body.className = t.text ? 'todo-info' : 'todo-info empty-note';
     typeLine.hidden = false;
-    typeLine.textContent = t.type ? `Type: ${t.type.name} · ${modeLabel(t.type.mode)}` : 'Type: None';
+    typeLine.textContent = `${t.type ? `Type: ${t.type.name} · ${modeLabel(t.type.mode)}` : 'Type: None'} · Model: ${modelLabel(t.model)}`;
     typeBox.hidden = !t.type?.instructions;
     typeBox.open = false;
     typeText.textContent = t.type?.instructions ?? '';
@@ -479,7 +490,7 @@ export function todoInfoDialog(): { el: HTMLDialogElement; open: (sessionId: str
       const cut = s.prompt.indexOf('\n\n');
       const todo = cut < 0 ? { title: s.prompt, text: '' } : { title: s.prompt.slice(0, cut), text: s.prompt.slice(cut + 2) };
       const type = s.typeName === null ? null : { name: s.typeName, instructions: s.typeText ?? '', mode: s.typeMode ?? '' };
-      fill({ ...todo, type });
+      fill({ ...todo, type, model: s.model });
       el.showModal();
       close.focus();
     },

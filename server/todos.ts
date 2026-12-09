@@ -3,7 +3,7 @@ import { db } from './db.js';
 import { startSession } from './sessions.js';
 import type { ClaudeTheme } from './settings.js';
 import { defaultTypeId, resolveTypeId, typeOf, type TodoType } from './todoTypes.js';
-import { HttpError, type Session } from './tmux.js';
+import { HttpError, MODEL_RE, type Session } from './tmux.js';
 
 /**
  * A todo is a parked session: a title and a note kept under a project. Starting it (▶) opens a new
@@ -15,6 +15,7 @@ import { HttpError, type Session } from './tmux.js';
  *
  * A todo can have a type (todoTypes.ts): its instructions go after the title and note in the first
  * prompt, and its start mode picks Claude's permission mode. The type is read when the todo starts.
+ * A todo can also pick a model (`claude --model`); none means Claude's default.
  */
 export interface Todo {
   /** `t-` + 12 hex chars. */
@@ -33,6 +34,8 @@ export interface Todo {
   typeName: string | null;
   /** Stays on the list after ▶ Start, so it can start more sessions. */
   recurring: boolean;
+  /** `claude --model` for its sessions (an alias or a full name), or null for Claude's default. */
+  model: string | null;
 }
 
 const TODO_ID_RE = /^t-[0-9a-f]{12}$/;
@@ -43,8 +46,8 @@ const TODO_ID_RE = /^t-[0-9a-f]{12}$/;
 const MAX_PROMPT_BYTES = 12_000;
 const MAX_TITLE = 120;
 
-const COLS = 'id, project, title, text, created, pos, type, recurring';
-const SELECT = `SELECT t.id, t.project, t.title, t.text, t.created, t.pos, y.id AS type, y.name AS typeName, t.recurring
+const COLS = 'id, project, title, text, created, pos, type, recurring, model';
+const SELECT = `SELECT t.id, t.project, t.title, t.text, t.created, t.pos, y.id AS type, y.name AS typeName, t.recurring, t.model
   FROM todos t LEFT JOIN todo_types y ON y.id = t.type`;
 
 type Row = Omit<Todo, 'recurring'> & { recurring: number };
@@ -57,8 +60,8 @@ function get(id: string): Todo | undefined {
 
 function insert(t: Todo): void {
   db()
-    .prepare(`INSERT INTO todos (${COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-    .run(t.id, t.project, t.title, t.text, t.created, t.pos, t.type, t.recurring ? 1 : 0);
+    .prepare(`INSERT INTO todos (${COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(t.id, t.project, t.title, t.text, t.created, t.pos, t.type, t.recurring ? 1 : 0, t.model);
 }
 
 /** The todo itself, as kept on the session record: "title" or "title\n\ntext". */
@@ -77,7 +80,15 @@ function assertFits(t: Pick<Todo, 'title' | 'text'>, type: TodoType | null): voi
   throw new HttpError(400, `task is too long (max ${MAX_PROMPT_BYTES / 1000} KB${type?.instructions ? `, with the "${type.name}" instructions` : ''})`);
 }
 
-type TodoInput = { title?: unknown; text?: unknown; type?: unknown; recurring?: unknown };
+type TodoInput = { title?: unknown; text?: unknown; type?: unknown; recurring?: unknown; model?: unknown };
+
+/** `model` from the browser: a model name, null / '' for Claude's default, or left out (`fallback`). */
+function modelOf(input: TodoInput, fallback: string | null): string | null {
+  if (input.model === undefined) return fallback;
+  if (input.model === null || input.model === '') return null;
+  if (typeof input.model !== 'string' || !MODEL_RE.test(input.model.trim())) throw new HttpError(400, 'model must be a Claude model name or alias, or empty');
+  return input.model.trim();
+}
 
 /** `recurring` from the browser: a boolean, or left out (`fallback`). */
 function recurringOf(input: TodoInput, fallback: boolean): boolean {
@@ -112,19 +123,21 @@ export function listTodos(): Todo[] {
 /**
  * `project` must be a project path from the list; the caller checks that. `type`: a type id, or
  * null / '' for none; left out, the todo gets the default type. `recurring` left out: not recurring.
+ * `model` left out, null or '': Claude's default.
  */
 export function addTodo(project: string, input: TodoInput): Todo {
   const now = Date.now();
   const fields = clean(input);
   const type = input.type === undefined ? defaultTypeId() : resolveTypeId(input.type);
   const recurring = recurringOf(input, false);
+  const model = modelOf(input, null);
   assertFits(fields, typeOf(type));
   const id = `t-${randomBytes(6).toString('hex')}`;
-  insert({ id, project, ...fields, created: now, pos: now, type, typeName: null, recurring }); // last
+  insert({ id, project, ...fields, created: now, pos: now, type, typeName: null, recurring, model }); // last
   return get(id)!;
 }
 
-/** `type` or `recurring` left out keeps the todo's own. */
+/** `type`, `recurring` or `model` left out keeps the todo's own. */
 export function updateTodo(id: string, input: TodoInput): Todo {
   assertTodoId(id);
   const old = get(id);
@@ -132,10 +145,11 @@ export function updateTodo(id: string, input: TodoInput): Todo {
   const { title, text } = clean(input);
   const type = input.type === undefined ? old.type : resolveTypeId(input.type);
   const recurring = recurringOf(input, old.recurring);
+  const model = modelOf(input, old.model);
   assertFits({ title, text }, typeOf(type));
   const { changes } = db()
-    .prepare('UPDATE todos SET title = ?, text = ?, type = ?, recurring = ? WHERE id = ?')
-    .run(title, text, type, recurring ? 1 : 0, id);
+    .prepare('UPDATE todos SET title = ?, text = ?, type = ?, recurring = ?, model = ? WHERE id = ?')
+    .run(title, text, type, recurring ? 1 : 0, model, id);
   if (!changes) throw new HttpError(404, 'task not found');
   return get(id)!;
 }
@@ -148,7 +162,7 @@ export function removeTodo(id: string): void {
 
 /**
  * Start a todo: a new session in its project folder with the todo (and its type's instructions) as
- * the first prompt, in its type's start mode. The type is read now, so an edit to it since the todo
+ * the first prompt, in its type's start mode, with its model (`claude --model`) if it has one. The type is read now, so an edit to it since the todo
  * was saved counts; one that makes the prompt too long stops the start with a 400. The todo is
  * deleted before the (slow) tmux calls, so a double click or a second tab can't start it twice, and
  * put back if the session fails to start. A recurring todo is left as it is (each start is a new
@@ -164,7 +178,7 @@ export async function startTodo(id: string, theme?: ClaudeTheme, cont = false): 
   const start = () =>
     startSession({
       name: todo.title, cwd: todo.project, prompt: promptOf(todo), message: messageOf(todo, type), todoId: todo.id, front: true, theme, continue: cont,
-      type: type && { name: type.name, instructions: type.instructions, mode: type.mode },
+      type: type && { name: type.name, instructions: type.instructions, mode: type.mode }, model: todo.model ?? undefined,
     });
   if (todo.recurring) return start();
   if (!db().prepare('DELETE FROM todos WHERE id = ?').run(id).changes) throw new HttpError(404, 'task not found');

@@ -141,6 +141,9 @@ const COLUMNS: { table: string; column: string; def: string; fill?: string | ((d
   { table: 'sessions', column: 'type_name', def: 'TEXT' },
   { table: 'sessions', column: 'type_text', def: 'TEXT' },
   { table: 'sessions', column: 'type_mode', def: 'TEXT' },
+  // The model a todo starts Claude with (claude --model), and the one a session was started with. NULL = Claude's default.
+  { table: 'todos', column: 'model', def: 'TEXT' },
+  { table: 'sessions', column: 'model', def: 'TEXT' },
   // Project order on the list page, lowest first (projects.ts). Existing projects keep the order they
   // had, by name; a new project goes last.
   { table: 'projects', column: 'pos', def: 'REAL NOT NULL DEFAULT 0', fill: fillProjectPos },

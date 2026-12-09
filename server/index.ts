@@ -203,7 +203,7 @@ app.delete<{ Querystring: { path?: string } }>('/api/projects', async (req, repl
   return reply.code(204).send();
 });
 
-type TodoBody = { project?: unknown; title?: unknown; text?: unknown; type?: unknown; recurring?: unknown };
+type TodoBody = { project?: unknown; title?: unknown; text?: unknown; type?: unknown; recurring?: unknown; model?: unknown };
 
 app.post<{ Body: TodoBody }>('/api/todos', async (req, reply) => {
   const project = req.body?.project;

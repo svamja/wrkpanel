@@ -258,12 +258,16 @@ export interface CreateSpec {
   prompt?: string;
   /** `claude --permission-mode` (a todo type's start mode); empty or absent: as usual. */
   mode?: string;
+  /** `claude --model` (a task's model: an alias like sonnet, or a full model name); absent: Claude's default. */
+  model?: string;
   /** The file for `claude --settings`: claude-hooks.json plus a theme (settings.ts). Absent: claude-hooks.json. */
   settings?: string;
 }
 
 /** Permission modes a todo type may start Claude in (see todoTypes.ts). */
 const MODES = new Set(['plan', 'auto', 'acceptEdits']);
+/** A model as `claude --model` takes it: an alias (opus, sonnet[1m]) or a full name (claude-opus-5-5). */
+export const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,99}$/;
 /** A Claude session id, as `claude --resume` takes it. */
 export const CLAUDE_ID_RE = /^[A-Za-z0-9-]{1,100}$/;
 
@@ -303,12 +307,14 @@ export async function createSession(spec: CreateSpec): Promise<Session> {
   const { id, uid, name, cwd } = spec;
   assertId(id);
   if (spec.resume !== undefined && !CLAUDE_ID_RE.test(spec.resume)) throw new HttpError(400, 'invalid conversation id');
+  if (spec.model && !MODEL_RE.test(spec.model)) throw new HttpError(400, 'invalid model');
   // --settings adds the status hooks and status line, and the theme if one is set, to this session only;
   // ~/.claude/settings.json is never touched. A prompt goes after `--`, so one starting with "-" is never read as a flag.
   const cmd = [
     claudeBin, '--settings', spec.settings ?? HOOKS_FILE,
     ...(spec.resume ? ['--resume', spec.resume] : spec.continue ? ['--continue'] : []),
     ...(spec.mode && MODES.has(spec.mode) ? ['--permission-mode', spec.mode] : []),
+    ...(spec.model ? ['--model', spec.model] : []),
     ...(spec.prompt ? ['--', spec.prompt] : []),
   ];
   // Multiple command args => tmux execs claude directly, no shell in between.
