@@ -349,7 +349,7 @@ function group(g: Group, home: string, act: Actions, ended?: { sessions: EndedSe
             'div',
             { class: 'project-actions' },
             h('button', { class: 'quiet', title: 'Remove from wrkpanel (folder and sessions are not touched)', onclick: () => act.removeProject(p, g.todos) }, 'Remove'),
-            h('button', { title: 'A title and a note for Claude: start it now, or save it as a draft', onclick: () => act.newTodo(p) }, '+ Task'),
+            h('button', { class: 'primary', title: 'A title and a note for Claude: start it now, or save it as a draft', onclick: () => act.newTodo(p) }, '+ Task'),
           )
         : null,
     ),
@@ -669,7 +669,7 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
             { class: 'list-head' },
             h('h1', {}, 'wrkpanel'),
             usageMeter(),
-            h('div', { class: 'head-actions' }, appearanceButton(), typesButton(), h('button', { class: 'primary', onclick: () => addProject.open() }, 'Add project')),
+            h('div', { class: 'head-actions' }, appearanceButton(), typesButton(), h('button', { onclick: () => addProject.open() }, 'Add project')),
           ),
       status,
       groups,

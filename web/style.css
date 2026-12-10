@@ -111,7 +111,9 @@ button:disabled { opacity: 0.5; cursor: default; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
 .card {
   position: relative;
-  display: block;
+  /* A column so the bottom row sits at the card's foot even when a neighbour in the row is taller */
+  display: flex;
+  flex-direction: column;
   padding: 14px 16px;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -141,24 +143,23 @@ button:disabled { opacity: 0.5; cursor: default; }
   direction: rtl;
   text-align: left;
 }
-.card-meta { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin-top: 10px; font-size: 12px; color: var(--muted); }
+.card-meta { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin-top: auto; padding-top: 10px; font-size: 12px; color: var(--muted); }
 /* Each item wraps as a whole, never inside its pill */
 .card-meta > * { white-space: nowrap; }
 .attached { display: inline-flex; align-items: center; gap: 3px; font-variant-numeric: tabular-nums; }
 
 /* status: a dot before the name (green: working; orange: waiting, approval or a question) and, unless
-   working, a word in the bottom row; how long is in the tooltip. Borders stay grey: the dot and word say it. */
+   working, an orange pill in the bottom row; how long is in the tooltip. Borders stay grey: the dot and word say it. */
 .status-dot { flex: none; width: 12px; height: 12px; border-radius: 50%; margin-right: 3px; background: var(--accent); }
 .status-working { background: var(--ok); }
 .status-dot.status-unknown { background: transparent; border: 1.5px solid var(--line); }
 /* draft (todo) card: not started */
 .status-draft { background: transparent; border: 1.5px dashed var(--muted); }
-.status-word { color: var(--accent); font-weight: 600; }
-.status-word.status-unknown { color: var(--muted); font-weight: 400; }
+.status-word { border-radius: 999px; padding: 1px 8px; font-weight: 500; color: var(--accent-text); background: var(--accent); }
+.status-word.status-unknown { color: var(--muted); font-weight: 400; background: none; padding: 0; }
 .empty { color: var(--muted); padding: 32px 0; grid-column: 1 / -1; }
 
 /* todo card: a parked session (a dashed ring for its status dot); the whole card opens the editor. */
-.todo { display: flex; flex-direction: column; }
 .todo-edit { all: unset; }
 .todo-text {
   margin-top: 6px;
@@ -171,10 +172,6 @@ button:disabled { opacity: 0.5; cursor: default; }
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.todo .card-meta { margin-top: auto; padding-top: 10px; }
-/* A session started from a todo keeps the note, laid out as on the todo card */
-.card:has(> .todo-text) { display: flex; flex-direction: column; }
-.card:has(> .todo-text) .card-meta { margin-top: auto; padding-top: 10px; }
 .todo-tag { border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; }
 /* ↻ before a recurring todo's title (▶ Start leaves the todo in place); above the card link, for its tooltip */
 .todo .recurring { position: relative; flex: none; color: var(--accent); font-size: 15px; line-height: 1; cursor: help; }
