@@ -16,19 +16,31 @@ function statusLabel(st: Status): string {
   return st.detail === 'question' ? 'has a question' : 'needs approval';
 }
 
-function statusBadge(st: Status | null): HTMLElement {
-  if (!st) {
-    return h('span', { class: 'state state-unknown', title: 'Started before status badges. New sessions report status.' }, 'no status');
-  }
-  const tip =
-    st.state === 'needs' && st.detail && st.detail !== 'question' ? `${st.detail} is waiting for approval` : statusLabel(st);
-  return h(
-    'span',
-    { class: `state state-${st.state}`, title: `${tip}, for ${uptime(st.since)}`, 'aria-label': statusLabel(st) },
-    h('span', { class: 'dot' }),
-    // "working" and "waiting" read from the dot alone (the label and how long stay in the tooltip)
-    st.state === 'needs' ? statusLabel(st) : null,
-  );
+/** The word under a card's title: none while working, so the cards that need you are the ones with words. */
+function statusWord(st: Status): string | null {
+  if (st.state === 'working') return null;
+  if (st.state === 'waiting') return 'waiting';
+  return st.detail === 'question' ? 'question' : 'approval';
+}
+
+const NO_STATUS = 'Started before status badges. New sessions report status.';
+
+function statusTip(st: Status): string {
+  const what = st.state === 'needs' && st.detail && st.detail !== 'question' ? `${st.detail} is waiting for approval` : statusLabel(st);
+  return `${what}, for ${uptime(st.since)}`;
+}
+
+/** The dot before a card's name: green while Claude works, orange when it waits on you (no status: an empty ring). */
+function statusDot(st: Status | null): HTMLElement {
+  if (!st) return h('span', { class: 'status-dot status-unknown', title: NO_STATUS, role: 'img', 'aria-label': 'no status' });
+  return h('span', { class: `status-dot status-${st.state}`, title: statusTip(st), role: 'img', 'aria-label': statusLabel(st) });
+}
+
+/** The status word in a card's bottom row (see statusWord); null while working. */
+function statusText(st: Status | null): HTMLElement | null {
+  if (!st) return h('span', { class: 'status-word status-unknown', title: NO_STATUS }, 'no status');
+  const word = statusWord(st);
+  return word ? h('span', { class: 'status-word', title: statusTip(st) }, word) : null;
 }
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -144,6 +156,7 @@ function card(s: Session, home: string, project: Project | null, act: Actions): 
     h(
       'div',
       { class: 'card-top' },
+      statusDot(s.status),
       h('div', { class: 'card-name' }, s.name),
       s.todo
         ? h('button', { class: 'icon info', title: 'Show its task', 'aria-label': `Show the task ${s.name} was started from`, onclick: () => act.todoInfo(s) }, 'ⓘ')
@@ -156,7 +169,7 @@ function card(s: Session, home: string, project: Project | null, act: Actions): 
     h(
       'div',
       { class: 'card-meta' },
-      statusBadge(s.status),
+      statusText(s.status),
       h('span', {}, `up ${uptime(s.created)}`),
       s.todoType ? h('span', { class: 'type-tag', title: `Task type: ${s.todoType}` }, s.todoType) : null,
       s.attached > 0 ? attachedBadge(s.attached) : null,
@@ -175,8 +188,12 @@ function card(s: Session, home: string, project: Project | null, act: Actions): 
 function todoCard(t: Todo, p: Project, act: Actions): HTMLElement {
   const start = h(
     'button',
-    { class: 'todo-start', title: `Start a session with this task as the first prompt${t.recurring ? ' (the task stays: it is recurring)' : ''}` },
-    '▶ Start',
+    {
+      class: 'todo-start',
+      title: `Start a session with this task as the first prompt${t.recurring ? ' (the task stays: it is recurring)' : ''}`,
+      'aria-label': `Start ${t.title}`,
+    },
+    '▶',
   );
   start.addEventListener('click', () => act.startTodo(t, start));
   return h(
@@ -187,6 +204,8 @@ function todoCard(t: Todo, p: Project, act: Actions): HTMLElement {
     h(
       'div',
       { class: 'card-top' },
+      // A dashed ring where a session card has its status dot: not started yet, and the titles line up.
+      h('span', { class: 'status-dot status-draft', 'aria-hidden': 'true' }),
       t.recurring
         ? h('span', { class: 'recurring', role: 'img', title: 'Recurring: stays here after you start it', 'aria-label': 'Recurring task' }, '↻')
         : null,

@@ -3,7 +3,8 @@
 **Running five Claude Code sessions? See which one is waiting on you, from one quiet browser tab.**
 
 wrkpanel puts every Claude Code session on your machine on one clean page: a card each, grouped by
-project, with a badge that says **working**, **waiting for you** or **needs approval**. Click a card and
+project, with a status dot: green while Claude is **working**, orange when it's **waiting**, needs
+**approval** or has a **question**. Click a card and
 you're in that session's terminal. Answer, approve, close the tab. Sessions live in tmux, so closing the
 tab or restarting wrkpanel never stops Claude.
 
@@ -40,7 +41,7 @@ Tools like [claude-squad](https://github.com/smtg-ai/claude-squad), [Crystal](ht
 around git worktrees: each task gets its own branch and checkout, with diffs and merging built in. That's
 the right call when many agents edit the same repo. wrkpanel does less, on purpose:
 
-- **A clean, quiet page.** Cards grouped by project, one status badge each. No board columns, diff panes
+- **A clean, quiet page.** Cards grouped by project, one status dot each. No board columns, diff panes
   or git panel. Details (the task, artifacts, ended sessions) sit one click away, not on screen.
 - **Claude Code's own terminal.** A card opens the real `claude` TUI in a browser tab: slash commands,
   permission prompts and your status line work as they always do. There's no new chat UI to learn.
@@ -93,8 +94,8 @@ its sessions or project list.
 - **+ Task** in a project: a title and a note for Claude. **▶ Start** (or Enter) starts a new session
   named after the title and sends the title and note as Claude's first message. It does not open the
   session: its card shows first in the project; click it to open the session. A title alone is sent
-  as the message. **Save Draft** parks the task instead: it shows as a dashed **draft** card in the
-  project; click it to edit, ✕ to delete, and its **▶ Start** starts it later. Every session starts
+  as the message. **Save Draft** parks the task instead: it shows as a **draft** card (a dashed ring where
+  a session has its status dot) in the project; click it to edit, ✕ to delete, and its **▶** starts it later. Every session starts
   from a task. Once started, the
   task moves onto the session: an **ⓘ** on its card (and in the terminal bar) shows the original title
   and note. Tasks are kept in `wrkpanel.db` (max 12 KB each: the prompt goes through tmux,
@@ -193,14 +194,15 @@ its sessions or project list.
 
 ### Status badges
 
-Each card shows what its session is doing, and for how long:
+Each card shows what its session is doing with a dot before its name and, when Claude is waiting on you,
+a word in its bottom row. Hover either for how long, and for the tool waiting for approval:
 
-| Badge | Means |
-| --- | --- |
-| **working** | Claude is busy |
-| **waiting for you** | Claude finished its turn, or the session just started |
-| **needs approval** / **has a question** | A permission prompt (hover for the tool) or a question is open |
-| **no status** | Started before badges existed; new sessions report status |
+| Dot | Word | Means |
+| --- | --- | --- |
+| green | | Claude is busy |
+| orange | **waiting** | Claude finished its turn, or the session just started |
+| orange | **approval** / **question** | A permission prompt or a question is open |
+| empty ring | **no status** | Started before badges existed; new sessions report status |
 
 wrkpanel starts Claude with `claude --settings` and a copy of `claude-hooks.json` (in
 `~/.config/wrkpanel/claude-settings/`, so it outlives npm's cache under npx). Those hooks post each event to

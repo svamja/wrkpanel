@@ -146,29 +146,19 @@ button:disabled { opacity: 0.5; cursor: default; }
 .card-meta > * { white-space: nowrap; }
 .attached { display: inline-flex; align-items: center; gap: 3px; font-variant-numeric: tabular-nums; }
 
-/* status badge: working (green pulsing dot) / waiting for you (amber dot) / needs approval or a question (accent, with text); how long is in the tooltip */
-.state {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border-radius: 999px;
-  padding: 1px 8px 1px 7px;
-  font-weight: 500;
-  border: 1px solid transparent;
-}
-.state .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
-.state-working { color: var(--ok); background: color-mix(in srgb, var(--ok) 10%, transparent); }
-.state-working .dot { animation: pulse 1.4s ease-in-out infinite; }
-.state-waiting { color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); }
-.state-needs { color: var(--accent-text); background: var(--accent); }
-.state-unknown { color: var(--muted); border-color: var(--line); font-weight: 400; }
-.card:has(.state-needs) { border-color: var(--accent); }
-@keyframes pulse { 50% { opacity: 0.3; } }
-@media (prefers-reduced-motion: reduce) { .state-working .dot { animation: none; } }
+/* status: a dot before the name (green: working; orange: waiting, approval or a question) and, unless
+   working, a word in the bottom row; how long is in the tooltip. Borders stay grey: the dot and word say it. */
+.status-dot { flex: none; width: 12px; height: 12px; border-radius: 50%; margin-right: 3px; background: var(--accent); }
+.status-working { background: var(--ok); }
+.status-dot.status-unknown { background: transparent; border: 1.5px solid var(--line); }
+/* draft (todo) card: not started */
+.status-draft { background: transparent; border: 1.5px dashed var(--muted); }
+.status-word { color: var(--accent); font-weight: 600; }
+.status-word.status-unknown { color: var(--muted); font-weight: 400; }
 .empty { color: var(--muted); padding: 32px 0; grid-column: 1 / -1; }
 
-/* todo card: a parked session. Dashed until started; the whole card opens the editor. */
-.todo { border-style: dashed; display: flex; flex-direction: column; }
+/* todo card: a parked session (a dashed ring for its status dot); the whole card opens the editor. */
+.todo { display: flex; flex-direction: column; }
 .todo-edit { all: unset; }
 .todo-text {
   margin-top: 6px;
@@ -185,7 +175,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 /* A session started from a todo keeps the note, laid out as on the todo card */
 .card:has(> .todo-text) { display: flex; flex-direction: column; }
 .card:has(> .todo-text) .card-meta { margin-top: auto; padding-top: 10px; }
-.todo-tag { border: 1px dashed var(--line); border-radius: 999px; padding: 1px 8px; }
+.todo-tag { border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; }
 /* ↻ before a recurring todo's title (▶ Start leaves the todo in place); above the card link, for its tooltip */
 .todo .recurring { position: relative; flex: none; color: var(--accent); font-size: 15px; line-height: 1; cursor: help; }
 /* A todo's type (on the todo card, and on the session it started) */
@@ -211,7 +201,7 @@ button:disabled { opacity: 0.5; cursor: default; }
   overflow: auto;
 }
 .todo-info.empty-note { color: var(--muted); }
-.todo-start { position: relative; margin-left: auto; padding: 3px 10px; font-size: 12px; color: var(--accent); }
+.todo-start { position: relative; margin-left: auto; padding: 3px 10px; font-size: 11px; line-height: 16px; color: var(--accent); }
 .todo-start:hover { border-color: var(--accent); }
 
 /* ---------- artifact links ---------- */

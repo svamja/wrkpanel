@@ -8,6 +8,10 @@
 - **Model** in the Task dialog: Default (Claude's own), Fable, Opus, Sonnet or Haiku, passed as
   `claude --model`. A task keeps its model; a resumed session starts with the model it had. ⓘ shows it.
   `POST`/`PATCH /api/todos` take `model` (an alias or a full model name; `''` or `null` for the default).
+- **Status dot** on cards: a 12px dot before the session's name, green while Claude works (no longer
+  pulsing) and orange when it waits on you, with **waiting**, **approval** or **question** in the card's
+  bottom row. Every card keeps a grey border (orange on hover). Draft cards drop the dashed border for a
+  dashed ring in the dot's place, and their start button is just **▶**.
 - **Continue last conversation in this folder** is gone from the Task dialog; every task starts a new
   conversation. `POST /api/todos/<id>/start` no longer takes `continue`. **Resume** on an ended session
   is unchanged.
