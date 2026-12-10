@@ -221,13 +221,10 @@ app.delete<{ Params: { id: string } }>('/api/todos/:id', async (req, reply) => {
 });
 
 // ▶: start a session from the todo (todo text = first prompt); the todo is removed, unless it is recurring.
-// A task (todo) is the only way to start a session. `continue`: start it in the folder's last
-// conversation (`claude --continue`); it applies to this start only and is not kept on the task.
+// A task (todo) is the only way to start a session.
 // `scheme` ('dark' | 'light'): what the page shows, for Claude's theme (settings.ts claudeTheme()).
-app.post<{ Params: { id: string }; Body: { scheme?: unknown; continue?: unknown } }>('/api/todos/:id/start', async (req, reply) => {
-  const cont = req.body?.continue;
-  if (cont !== undefined && typeof cont !== 'boolean') throw new HttpError(400, 'continue must be true or false');
-  const session = await startTodo(req.params.id, claudeTheme(getAppearance(), schemeOf(req.body?.scheme)), cont === true);
+app.post<{ Params: { id: string }; Body: { scheme?: unknown } }>('/api/todos/:id/start', async (req, reply) => {
+  const session = await startTodo(req.params.id, claudeTheme(getAppearance(), schemeOf(req.body?.scheme)));
   forget(session.id);
   return reply.code(201).send(session);
 });

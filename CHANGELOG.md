@@ -8,6 +8,9 @@
 - **Model** in the Task dialog: Default (Claude's own), Fable, Opus, Sonnet or Haiku, passed as
   `claude --model`. A task keeps its model; a resumed session starts with the model it had. ⓘ shows it.
   `POST`/`PATCH /api/todos` take `model` (an alias or a full model name; `''` or `null` for the default).
+- **Continue last conversation in this folder** is gone from the Task dialog; every task starts a new
+  conversation. `POST /api/todos/<id>/start` no longer takes `continue`. **Resume** on an ended session
+  is unchanged.
 
 ## 0.3.1 — 2026-12-06
 

@@ -192,7 +192,6 @@ async function endStale(id: string, keepUid?: string): Promise<void> {
 export interface StartInput {
   name: unknown;
   cwd: unknown;
-  continue?: unknown;
   /** The todo ("title\n\nnote"), kept on the record. Never from the browser: todos.ts builds and checks it. */
   prompt?: string;
   /** What Claude receives as its first message, when it is more than `prompt` (a type's instructions). */
@@ -229,7 +228,7 @@ export async function startSession(input: StartInput): Promise<Session> {
     insert(rec);
     try {
       const session = await tmux.createSession({
-        id, uid, name, cwd, continue: input.continue === true, prompt: input.message ?? input.prompt, mode: input.type?.mode,
+        id, uid, name, cwd, prompt: input.message ?? input.prompt, mode: input.type?.mode,
         model: input.model || undefined, settings: settingsFileFor(input.theme),
       });
       return { ...session, note: notePreview(rec), todoType: rec.typeName ?? '', pos };
@@ -319,7 +318,7 @@ export async function resumeSession(uid: string, conversation?: unknown, theme?:
     if (!changes) throw new HttpError(409, 'session is already running');
     try {
       const session = await tmux.createSession({
-        id, uid, name: rec.name, cwd, continue: false, resume: conv.claudeSessionId, model: rec.model ?? undefined,
+        id, uid, name: rec.name, cwd, resume: conv.claudeSessionId, model: rec.model ?? undefined,
         settings: settingsFileFor(theme),
       });
       return { ...session, todo: rec.origin === 'todo', note: notePreview(rec), todoType: rec.typeName ?? '', pos: now };

@@ -224,9 +224,8 @@ export const api = {
   updateTodo: (id: string, title: string, text: string, type?: string, recurring?: boolean, model?: string) =>
     call<Todo>('PATCH', `/api/todos/${encodeURIComponent(id)}`, { title, text, type, recurring, model }),
   removeTodo: (id: string) => call<void>('DELETE', `/api/todos/${encodeURIComponent(id)}`),
-  /** Start a task (todo); `cont`: in the folder's last conversation (`claude --continue`). */
-  startTodo: (id: string, cont = false) =>
-    call<Session>('POST', `/api/todos/${encodeURIComponent(id)}/start`, { scheme: systemScheme(), continue: cont }),
+  /** Start a task (todo). */
+  startTodo: (id: string) => call<Session>('POST', `/api/todos/${encodeURIComponent(id)}/start`, { scheme: systemScheme() }),
   sessionTodo: (id: string) => call<StartedTodo>('GET', `/api/sessions/${encodeURIComponent(id)}/todo`),
   todoTypes: () => call<{ types: TodoType[] }>('GET', '/api/todo-types'),
   addTodoType: (t: Omit<TodoType, 'id' | 'pos'>) => call<TodoType>('POST', '/api/todo-types', t),

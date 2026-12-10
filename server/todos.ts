@@ -167,9 +167,8 @@ export function removeTodo(id: string): void {
  * deleted before the (slow) tmux calls, so a double click or a second tab can't start it twice, and
  * put back if the session fails to start. A recurring todo is left as it is (each start is a new
  * session; the page disables ▶ while one starts). The session's card goes first in the project.
- * `cont`: start in the folder's last conversation (`claude --continue`), with the todo as the next message.
  */
-export async function startTodo(id: string, theme?: ClaudeTheme, cont = false): Promise<Session> {
+export async function startTodo(id: string, theme?: ClaudeTheme): Promise<Session> {
   assertTodoId(id);
   const todo = get(id);
   if (!todo) throw new HttpError(404, 'task not found');
@@ -177,7 +176,7 @@ export async function startTodo(id: string, theme?: ClaudeTheme, cont = false): 
   assertFits(todo, type);
   const start = () =>
     startSession({
-      name: todo.title, cwd: todo.project, prompt: promptOf(todo), message: messageOf(todo, type), todoId: todo.id, front: true, theme, continue: cont,
+      name: todo.title, cwd: todo.project, prompt: promptOf(todo), message: messageOf(todo, type), todoId: todo.id, front: true, theme,
       type: type && { name: type.name, instructions: type.instructions, mode: type.mode }, model: todo.model ?? undefined,
     });
   if (todo.recurring) return start();

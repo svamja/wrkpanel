@@ -97,9 +97,7 @@ its sessions or project list.
   project; click it to edit, ✕ to delete, and its **▶ Start** starts it later. Every session starts
   from a task. Once started, the
   task moves onto the session: an **ⓘ** on its card (and in the terminal bar) shows the original title
-  and note. Tick **Continue last conversation in this folder** to start with `claude --continue`, so
-  the task goes to the folder's last Claude conversation. This applies only to that **▶ Start** and is
-  not kept on a draft. Tasks are kept in `wrkpanel.db` (max 12 KB each: the prompt goes through tmux,
+  and note. Tasks are kept in `wrkpanel.db` (max 12 KB each: the prompt goes through tmux,
   which refuses longer commands). Removing a project keeps its drafts; they show again if you add the
   folder back. Tick **Recurring** in a task's dialog to keep it as a draft after **▶ Start** (its card
   shows **↻**): each start opens a new session from it, for work you run again and again.

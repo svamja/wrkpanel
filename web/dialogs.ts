@@ -126,9 +126,8 @@ const modelLabel = (model: string | null) => (model ? (MODEL_LABEL[model] ?? mod
  * Add or edit a task (a todo in the code and the API): a title, a note, a type and a model, under a project. A
  * task is the only way to start a session. "▶ Start" (Enter, ⌘/Ctrl+Enter in the note) saves it and
  * starts a session with it as the first prompt; "Save Draft" parks it as a card, whose ▶ starts it
- * later. `onSaved` gets the started session's id, or nothing for a draft. "Continue last conversation"
- * applies to this start only and is not kept on the draft. The Type list is fetched on open; a new
- * task starts on the default type. Model is unset by default: Claude starts with its own default model.
+ * later. `onSaved` gets the started session's id, or nothing for a draft. The Type list is fetched on
+ * open; a new task starts on the default type. Model is unset by default: Claude starts with its own default model.
  */
 export function todoDialog(onSaved: (startedId?: string) => void): {
   el: HTMLDialogElement;
@@ -147,7 +146,6 @@ export function todoDialog(onSaved: (startedId?: string) => void): {
   }
   fillModels('');
   const recurring = h('input', { type: 'checkbox', name: 'recurring' });
-  const cont = h('input', { type: 'checkbox', name: 'continue' });
   let project: Project | null = null;
   let editing: Todo | null = null;
   let types: TodoType[] | null = null; // null until fetched: the server picks (default, or the todo's own)
@@ -160,12 +158,6 @@ export function todoDialog(onSaved: (startedId?: string) => void): {
       h('label', {}, 'Model', model),
       h('label', {}, 'Note', text),
       h('label', { class: 'check', title: 'Each ▶ Start opens a new session and the task stays here as a draft' }, recurring, '↻ Recurring: keep this task after starting it'),
-      h(
-        'label',
-        { class: 'check', title: 'claude --continue: the task goes to the last Claude conversation in this folder. Applies to ▶ Start here only.' },
-        cont,
-        'Continue last conversation in this folder',
-      ),
     ],
     async onSubmit(close, draft) {
       const t = types ? type.value : undefined;
@@ -180,7 +172,7 @@ export function todoDialog(onSaved: (startedId?: string) => void): {
       }
       let session: Session;
       try {
-        session = await api.startTodo(saved.id, cont.checked);
+        session = await api.startTodo(saved.id);
       } catch (err) {
         onSaved(); // the card shows the saved draft
         throw new Error(`Saved as a draft, but the session did not start: ${(err as Error).message}`);

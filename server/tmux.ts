@@ -251,7 +251,6 @@ export interface CreateSpec {
   name: string;
   /** From folderPath(). */
   cwd: string;
-  continue: boolean;
   /** A Claude conversation to resume (`claude --resume <session id>`): an ended session coming back. */
   resume?: string;
   /** First message for Claude (a started todo): "title" or "title\n\ntext", plus its type's instructions. */
@@ -312,7 +311,7 @@ export async function createSession(spec: CreateSpec): Promise<Session> {
   // ~/.claude/settings.json is never touched. A prompt goes after `--`, so one starting with "-" is never read as a flag.
   const cmd = [
     claudeBin, '--settings', spec.settings ?? HOOKS_FILE,
-    ...(spec.resume ? ['--resume', spec.resume] : spec.continue ? ['--continue'] : []),
+    ...(spec.resume ? ['--resume', spec.resume] : []),
     ...(spec.mode && MODES.has(spec.mode) ? ['--permission-mode', spec.mode] : []),
     ...(spec.model ? ['--model', spec.model] : []),
     ...(spec.prompt ? ['--', spec.prompt] : []),
