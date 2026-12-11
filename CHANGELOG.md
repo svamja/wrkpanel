@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.0 — 2026-12-11
 
 - **Reorder projects**: drag a project by its heading on the list page, or press **Alt+↑/↓** with its
   name focused. Projects used to be sorted by name; they keep that order until you move one, and a new
@@ -9,12 +9,14 @@
   `claude --model`. A task keeps its model; a resumed session starts with the model it had. ⓘ shows it.
   `POST`/`PATCH /api/todos` take `model` (an alias or a full model name; `''` or `null` for the default).
 - **Status dot** on cards: a 12px dot before the session's name, green while Claude works (no longer
-  pulsing) and orange when it waits on you, with **waiting**, **approval** or **question** in the card's
-  bottom row. Every card keeps a grey border (orange on hover). Draft cards drop the dashed border for a
-  dashed ring in the dot's place, and their start button is just **▶**.
+  pulsing) and orange when it waits on you, with **waiting**, **approval** or **question** as an orange
+  pill in the card's bottom row, which sits at the foot of the card. Every card keeps a grey border
+  (orange on hover). Draft cards drop the dashed border for a dashed ring in the dot's place, and their
+  start button is just **▶**.
 - **Continue last conversation in this folder** is gone from the Task dialog; every task starts a new
   conversation. `POST /api/todos/<id>/start` no longer takes `continue`. **Resume** on an ended session
   is unchanged.
+- **+ Task** is now the highlighted button on each project; **Add project** is a plain button.
 
 ## 0.3.1 — 2026-12-06
 
