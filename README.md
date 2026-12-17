@@ -10,6 +10,9 @@ tab or restarting wrkpanel never stops Claude.
 
 <img width="1389" height="806" alt="image" src="https://github.com/user-attachments/assets/feb95f0e-1ec9-4105-822c-068f00480f69" />
 
+<img width="1425" height="804" alt="image" src="https://github.com/user-attachments/assets/895952b8-b3e8-4697-a5a2-63556d9d64b6" />
+
+
 
 ```sh
 npx wrkpanel       # starts on http://localhost:8855 and opens the browser
