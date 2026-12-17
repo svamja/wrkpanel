@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 — 2026-12-17
 
 - **Card rows**: a project's cards are sorted into three fixed rows: running sessions, drafts,
   recurring tasks. Sessions go by what needs you first: a prompt, waiting, no status, working. Drag
@@ -9,6 +9,9 @@
   tooltip. **Details** in a project's heading shows its full cards; the choice is kept per project
   in the browser (`localStorage`).
 - **Red dot for a prompt**: approval and question are now red (`--prompt`); waiting stays orange.
+- **Scrolling history**: when the mouse wheel puts a session into tmux copy-mode, the top-right
+  indicator now says "Scrolling history · q or Esc returns to Claude" (tmux 3.5+). Esc leaves
+  copy-mode with vi keys too, after first clearing a selection.
 
 ## 1.0.0 — 2026-12-11
 
