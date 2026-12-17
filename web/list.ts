@@ -30,7 +30,10 @@ function statusTip(st: Status): string {
   return `${what}, for ${uptime(st.since)}`;
 }
 
-/** The dot before a card's name: green while Claude works, orange when it waits on you (no status: an empty ring). */
+/**
+ * The dot before a card's name: green while Claude works, red when a prompt needs you (approval or a
+ * question), orange when it's done and waiting at the input box (no status: an empty ring).
+ */
 function statusDot(st: Status | null): HTMLElement {
   if (!st) return h('span', { class: 'status-dot status-unknown', title: NO_STATUS, role: 'img', 'aria-label': 'no status' });
   return h('span', { class: `status-dot status-${st.state}`, title: statusTip(st), role: 'img', 'aria-label': statusLabel(st) });
@@ -40,7 +43,7 @@ function statusDot(st: Status | null): HTMLElement {
 function statusText(st: Status | null): HTMLElement | null {
   if (!st) return h('span', { class: 'status-word status-unknown', title: NO_STATUS }, 'no status');
   const word = statusWord(st);
-  return word ? h('span', { class: 'status-word', title: statusTip(st) }, word) : null;
+  return word ? h('span', { class: `status-word status-${st.state}`, title: statusTip(st) }, word) : null;
 }
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -67,18 +70,45 @@ function attachedBadge(n: number): HTMLElement {
 type Card = { kind: 'session'; key: string; s: Session } | { kind: 'todo'; key: string; t: Todo };
 
 /**
- * The fixed row a card shows in, top to bottom: sessions Claude is working in, sessions waiting on you
- * (approval, a question, or no status reported), draft tasks, recurring tasks. Each row keeps the cards'
- * own order; a card moves to another row only when its status (or recurring) changes.
+ * The fixed row a card shows in, top to bottom: running sessions, draft tasks, recurring tasks. A card
+ * moves to another row only when it starts, ends or turns recurring.
  */
-const ROWS = 4;
+const ROWS = 3;
 function rowOf(c: Card): number {
-  if (c.kind === 'session') return c.s.status?.state === 'working' ? 0 : 1;
-  return c.t.recurring ? 3 : 2;
+  if (c.kind === 'session') return 0;
+  return c.t.recurring ? 2 : 1;
 }
 
-/** Rows whose cards are one line (icons, title, ▶): they say little that the dot or ↻ doesn't. */
-const COMPACT_ROWS = new Set([0, 3]);
+/**
+ * Where a session sits in its row, what needs you first: a prompt (red), done at the input box (orange),
+ * no status (empty ring), working (green). Equal ranks keep the cards' own order.
+ */
+function statusRank(c: Card): number {
+  if (c.kind !== 'session') return 0;
+  const st = c.s.status;
+  if (!st) return 2;
+  return st.state === 'needs' ? 0 : st.state === 'waiting' ? 1 : 3;
+}
+
+/** Projects showing full cards (Details on), by path ('' for "Other folders"); the rest show one-line cards. Kept in this browser. */
+const FULL_CARDS_KEY = 'wrkpanel.fullCards';
+
+function loadFullCards(): Set<string> {
+  try {
+    const v = JSON.parse(localStorage.getItem(FULL_CARDS_KEY) ?? '[]') as unknown;
+    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveFullCards(paths: Set<string>): void {
+  try {
+    localStorage.setItem(FULL_CARDS_KEY, JSON.stringify([...paths]));
+  } catch {
+    // private mode or storage full: the choice lasts until the page reloads
+  }
+}
 
 interface Group {
   project: Project | null; // null: "Other folders", sessions outside every project
@@ -156,6 +186,9 @@ interface Actions {
   setArtifactsOpen: (p: Project, open: boolean) => void;
   /** Makes a grid's cards draggable into a new order. */
   sortable: (grid: HTMLElement) => void;
+  /** Whether a project shows full cards (Details on) rather than one-line cards; null: "Other folders". */
+  fullCards: (p: Project | null) => boolean;
+  setFullCards: (p: Project | null, on: boolean) => void;
 }
 
 /** A one-line card's tooltip: what its full card would show under the title. */
@@ -354,11 +387,12 @@ function group(g: Group, home: string, act: Actions, ended?: { sessions: EndedSe
   const page = ended !== undefined;
   const running = g.cards.filter((c) => c.kind === 'session').length;
   // One grid per non-empty row (see rowOf), each sortable on its own.
+  const compact = !act.fullCards(p);
   const rows: Card[][] = Array.from({ length: ROWS }, () => []);
   for (const c of g.cards) rows[rowOf(c)].push(c);
-  const grids = rows.flatMap((cards, i) => {
+  rows[0].sort((a, b) => statusRank(a) - statusRank(b)); // stable: each status keeps the drag order
+  const grids = rows.flatMap((cards) => {
     if (!cards.length) return [];
-    const compact = COMPACT_ROWS.has(i);
     const grid = h(
       'div',
       { class: 'grid' },
@@ -397,14 +431,26 @@ function group(g: Group, home: string, act: Actions, ended?: { sessions: EndedSe
             ),
         p ? h('span', { class: 'project-path', title: p.path }, tildify(p.path, home)) : null,
       ),
-      p
-        ? h(
-            'div',
-            { class: 'project-actions' },
-            h('button', { class: 'quiet', title: 'Remove from wrkpanel (folder and sessions are not touched)', onclick: () => act.removeProject(p, g.todos) }, 'Remove'),
-            h('button', { class: 'primary', title: 'A title and a note for Claude: start it now, or save it as a draft', onclick: () => act.newTodo(p) }, '+ Task'),
-          )
-        : null,
+      h(
+        'div',
+        { class: 'project-actions' },
+        h(
+          'button',
+          {
+            class: 'quiet details-toggle',
+            'aria-pressed': compact ? 'false' : 'true',
+            title: compact ? 'Show full cards: folder, note, status, uptime, type, artifacts' : 'Show one-line cards (the rest is in each card\'s tooltip)',
+            onclick: () => act.setFullCards(p, compact),
+          },
+          'Details',
+        ),
+        p
+          ? h('button', { class: 'quiet', title: 'Remove from wrkpanel (folder and sessions are not touched)', onclick: () => act.removeProject(p, g.todos) }, 'Remove')
+          : null,
+        p
+          ? h('button', { class: 'primary', title: 'A title and a note for Claude: start it now, or save it as a draft', onclick: () => act.newTodo(p) }, '+ Task')
+          : null,
+      ),
     ),
     // Sessions and drafts share one order, shown in fixed rows (drag to rearrange within a row); the heading counts both.
     page ? h('h3', { class: 'section-head' }, `Running · ${running}${g.todos ? ` · Drafts · ${g.todos}` : ''}`) : null,
@@ -612,6 +658,7 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
   const artifacts = artifactsDialog();
   const appearance = appearanceDialog({ sample: true }); // no terminal here: the dialog shows a sample
   const openArtifacts = new Set<string>(); // project paths
+  const fullCards = loadFullCards();
   const drag: Drag = { card: null, project: null };
   /** A card moved with the keyboard: focus it again once the list re-renders. */
   let refocus: string | null = null;
@@ -663,6 +710,15 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
     },
     artifactsOpen: (p) => openArtifacts.has(p.path),
     setArtifactsOpen: (p, open) => void (open ? openArtifacts.add(p.path) : openArtifacts.delete(p.path)),
+    fullCards: (p) => fullCards.has(p?.path ?? ''),
+    setFullCards(p, on) {
+      const path = p?.path ?? '';
+      if (on) fullCards.add(path);
+      else fullCards.delete(path);
+      saveFullCards(fullCards);
+      lastKey = ''; // nothing the server sends changed: draw again anyway
+      refreshNow();
+    },
     sortable: (grid) => makeSortable(grid, drag, (keys, focus) => void commitOrder(keys && projectKeys(grid), focus)),
     rename: (s) => rename.open(s.id, s.name),
     todoInfo: (s) => todoInfo.open(s.id),

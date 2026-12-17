@@ -2,10 +2,13 @@
 
 ## Unreleased
 
-- **Card rows**: a project's cards are sorted into fixed rows: working sessions, sessions waiting on
-  you (waiting, approval, question or no status), drafts, recurring tasks. Working sessions and
-  recurring tasks are one-line cards (dot or ↻, title, icons, ▶); the rest of what they'd show is in
-  their tooltip. Drag and drop and Alt+arrows move a card within its row.
+- **Card rows**: a project's cards are sorted into three fixed rows: running sessions, drafts,
+  recurring tasks. Sessions go by what needs you first: a prompt, waiting, no status, working. Drag
+  and drop and Alt+arrows move a card within its row.
+- **One-line cards**: every card is one line (dot or ↻, title, icons, ▶), with the rest in its
+  tooltip. **Details** in a project's heading shows its full cards; the choice is kept per project
+  in the browser (`localStorage`).
+- **Red dot for a prompt**: approval and question are now red (`--prompt`); waiting stays orange.
 
 ## 1.0.0 — 2026-12-11
 

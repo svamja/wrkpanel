@@ -9,6 +9,8 @@
   --danger: #c2410c;
   --ok: #15803d;
   --warn: #b45309;
+  /* a prompt (approval or a question) is waiting on you: a step up from the accent's orange */
+  --prompt: #dc2626;
   --term-bg: #1a1a1a;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
   color: var(--text);
@@ -25,6 +27,7 @@
     --danger: #f97316;
     --ok: #4ade80;
     --warn: #fbbf24;
+    --prompt: #ef4444;
   }
 }
 
@@ -90,6 +93,8 @@ button:disabled { opacity: 0.5; cursor: default; }
   text-align: left;
 }
 .project-actions { display: flex; gap: 4px; flex: none; }
+/* Details: full cards (pressed) or one-line cards, per project */
+.details-toggle[aria-pressed='true'] { border-color: var(--line); color: var(--text); }
 /* list page: drag a project by its heading; the grip sits in the left gutter and shows on hover */
 .project-head[draggable='true'] { cursor: grab; }
 .project-head[draggable='true'] button, .project-head[draggable='true'] a { cursor: pointer; }
@@ -108,7 +113,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 @media (prefers-reduced-motion: reduce) { .project-grip { transition: none; } }
 .project .empty { padding: 14px 16px; border: 1px dashed var(--line); border-radius: 10px; font-size: 14px; }
 
-/* A project's cards in fixed rows (working, waiting, drafts, recurring), each its own grid; a gap, no labels. */
+/* A project's cards in fixed rows (running sessions, drafts, recurring), each its own grid; a gap, no labels. */
 .rows { display: flex; flex-direction: column; gap: 20px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
 .card {
@@ -150,14 +155,17 @@ button:disabled { opacity: 0.5; cursor: default; }
 .card-meta > * { white-space: nowrap; }
 .attached { display: inline-flex; align-items: center; gap: 3px; font-variant-numeric: tabular-nums; }
 
-/* status: a dot before the name (green: working; orange: waiting, approval or a question) and, unless
-   working, an orange pill in the bottom row; how long is in the tooltip. Borders stay grey: the dot and word say it. */
+/* status: a dot before the name (green: working; red: a prompt needs you, approval or a question;
+   orange: done, waiting at the input box) and, unless working, a pill in the same colour in the
+   bottom row; how long is in the tooltip. Borders stay grey: the dot and word say it. */
 .status-dot { flex: none; width: 12px; height: 12px; border-radius: 50%; margin-right: 3px; background: var(--accent); }
 .status-working { background: var(--ok); }
+.status-dot.status-needs { background: var(--prompt); }
 .status-dot.status-unknown { background: transparent; border: 1.5px solid var(--line); }
 /* draft (todo) card: not started */
 .status-draft { background: transparent; border: 1.5px dashed var(--muted); }
 .status-word { border-radius: 999px; padding: 1px 8px; font-weight: 500; color: var(--accent-text); background: var(--accent); }
+.status-word.status-needs { background: var(--prompt); }
 .status-word.status-unknown { color: var(--muted); font-weight: 400; background: none; padding: 0; }
 .empty { color: var(--muted); padding: 32px 0; grid-column: 1 / -1; }
 
@@ -202,7 +210,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .todo-info.empty-note { color: var(--muted); }
 .todo-start { position: relative; margin-left: auto; padding: 3px 10px; font-size: 11px; line-height: 16px; color: var(--accent); }
 .todo-start:hover { border-color: var(--accent); }
-/* One-line cards (working sessions, recurring tasks): dot or ring, title, icons and ▶ in a single row. */
+/* One-line cards: dot or ring, title, icons and ▶ in a single row. */
 .card.compact { padding: 9px 14px; }
 .card.compact .card-name { font-size: 14px; }
 .card.compact .card-top .icon { margin-right: 0; }

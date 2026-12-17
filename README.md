@@ -3,8 +3,8 @@
 **Running five Claude Code sessions? See which one is waiting on you, from one quiet browser tab.**
 
 wrkpanel puts every Claude Code session on your machine on one clean page: a card each, grouped by
-project, with a status dot: green while Claude is **working**, orange when it's **waiting**, needs
-**approval** or has a **question**. Click a card and
+project, with a status dot: green while Claude is **working**, orange when it's **waiting**, red when it
+needs **approval** or has a **question**. Click a card and
 you're in that session's terminal. Answer, approve, close the tab. Sessions live in tmux, so closing the
 tab or restarting wrkpanel never stops Claude.
 
@@ -121,14 +121,17 @@ its sessions or project list.
   before Terminate, and once more when a session ends) and kept in `wrkpanel.db`. Only sessions that report status
   (started by wrkpanel since badges) have a transcript to read. Templates that Claude only looked at
   (Artifact types, quickstart) are not listed.
-- **Card rows**: each project's cards sit in fixed rows, top to bottom: sessions Claude is **working**
-  in, sessions **waiting** on you (waiting, approval, question, or no status), **drafts**, then
-  **recurring** tasks. A card changes row when its status does. Working sessions and recurring tasks
-  are one line each (dot or ↻, title, ⓘ, ✎ or ▶); hover for the rest (uptime, folder, type, note).
-- **Card order**: within each row, cards keep one order per project. A new card goes last; a started
-  task's session goes first (the other cards keep their order). Drag a card onto another in its row
-  to move it there (left half: before it, right half: after it); Esc or dropping outside the row puts
-  it back. With a card focused, **Alt+←/→** (or ↑/↓) moves it one place. The order is kept in `wrkpanel.db`.
+- **Card rows**: each project's cards sit in three rows: running sessions, then **drafts**, then
+  **recurring** tasks. Sessions go by what needs you first: red (a prompt), orange (waiting), empty
+  ring (no status), then green (working); a card moves when its status changes.
+- **Details**: cards are one line each (dot or ↻, title, ⓘ, ✎ or ✕, ▶); hover a card for the rest
+  (status, uptime, folder, type, note). **Details** in a project's heading switches it to full cards
+  and back. The choice is kept per project in this browser.
+- **Card order**: within each row (and each status), cards keep one order per project. A new card goes
+  last; a started task's session goes first (the other cards keep their order). Drag a card onto
+  another in its row to move it there (left half: before it, right half: after it); Esc or dropping
+  outside the row puts it back. A session dropped among another status's cards goes back to its own.
+  With a card focused, **Alt+←/→** (or ↑/↓) moves it one place. The order is kept in `wrkpanel.db`.
 - **Project order**: drag a project by its heading (a ⠿ grip shows on hover) to move it up or down the
   list page; Esc or dropping outside the list puts it back. With a project's name focused, **Alt+↑/↓**
   moves it one place. A new project goes last; "Other folders" always stays at the bottom. The order is
@@ -197,14 +200,15 @@ its sessions or project list.
 
 ### Status badges
 
-Each card shows what its session is doing with a dot before its name and, when Claude is waiting on you,
-a word in its bottom row. Hover either for how long, and for the tool waiting for approval:
+Each card shows what its session is doing with a dot before its name and, on full cards (**Details**)
+when Claude is waiting on you, a word in its bottom row. Hover for how long, and for the tool waiting
+for approval:
 
 | Dot | Word | Means |
 | --- | --- | --- |
 | green | | Claude is busy |
 | orange | **waiting** | Claude finished its turn, or the session just started |
-| orange | **approval** / **question** | A permission prompt or a question is open |
+| red | **approval** / **question** | A permission prompt or a question is open |
 | empty ring | **no status** | Started before badges existed; new sessions report status |
 
 wrkpanel starts Claude with `claude --settings` and a copy of `claude-hooks.json` (in
