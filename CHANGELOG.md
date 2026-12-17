@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Card rows**: a project's cards are sorted into fixed rows: working sessions, sessions waiting on
+  you (waiting, approval, question or no status), drafts, recurring tasks. Working sessions and
+  recurring tasks are one-line cards (dot or ↻, title, icons, ▶); the rest of what they'd show is in
+  their tooltip. Drag and drop and Alt+arrows move a card within its row.
+
 ## 1.0.0 — 2026-12-11
 
 - **Reorder projects**: drag a project by its heading on the list page, or press **Alt+↑/↓** with its

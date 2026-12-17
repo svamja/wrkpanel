@@ -87,7 +87,7 @@ its sessions or project list.
   **Remove** only drops it from wrkpanel; the folder and any running sessions are left alone, and those
   sessions show under **Other folders**.
 - **Project page**: click a project's name (the **›** next to it) for its own page: its cards (running
-  sessions and draft tasks, in the same order as on the list), and the sessions that ended (latest 100, with how many there are in all). An ended row shows
+  sessions and draft tasks, in the same rows and order as on the list), and the sessions that ended (latest 100, with how many there are in all). An ended row shows
   how it ended (**terminated** in wrkpanel, **exited** when Claude quit, **gone** when killed outside
   wrkpanel), when, how long it ran, its artifacts and **ⓘ** with its task. Ended sessions in a nested project show only on that
   project's page, like running ones.
@@ -121,11 +121,14 @@ its sessions or project list.
   before Terminate, and once more when a session ends) and kept in `wrkpanel.db`. Only sessions that report status
   (started by wrkpanel since badges) have a transcript to read. Templates that Claude only looked at
   (Artifact types, quickstart) are not listed.
-- **Card order**: sessions and drafts share one order in each project, and nothing reorders them by
-  itself (not status, not activity). A new card goes last; a started task's session goes first (the
-  other cards keep their order). Drag a card onto another to move it there (left half: before it, right half: after it); Esc or
-  dropping outside the project puts it back. With a card focused, **Alt+←/→** (or ↑/↓) moves it one place.
-  The order is kept in `wrkpanel.db`.
+- **Card rows**: each project's cards sit in fixed rows, top to bottom: sessions Claude is **working**
+  in, sessions **waiting** on you (waiting, approval, question, or no status), **drafts**, then
+  **recurring** tasks. A card changes row when its status does. Working sessions and recurring tasks
+  are one line each (dot or ↻, title, ⓘ, ✎ or ▶); hover for the rest (uptime, folder, type, note).
+- **Card order**: within each row, cards keep one order per project. A new card goes last; a started
+  task's session goes first (the other cards keep their order). Drag a card onto another in its row
+  to move it there (left half: before it, right half: after it); Esc or dropping outside the row puts
+  it back. With a card focused, **Alt+←/→** (or ↑/↓) moves it one place. The order is kept in `wrkpanel.db`.
 - **Project order**: drag a project by its heading (a ⠿ grip shows on hover) to move it up or down the
   list page; Esc or dropping outside the list puts it back. With a project's name focused, **Alt+↑/↓**
   moves it one place. A new project goes last; "Other folders" always stays at the bottom. The order is

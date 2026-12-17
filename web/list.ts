@@ -63,8 +63,22 @@ function attachedBadge(n: number): HTMLElement {
   return h('span', { class: 'attached', title: label, 'aria-label': label }, svg, `×${n}`);
 }
 
-/** One card in a project's grid. Sessions and todos share one order (pos): new cards go last, started todos first, drag and drop moves any. */
+/** One card in a project's grid. Sessions and todos share one order (pos): new cards go last, started todos first, drag and drop moves any within its row. */
 type Card = { kind: 'session'; key: string; s: Session } | { kind: 'todo'; key: string; t: Todo };
+
+/**
+ * The fixed row a card shows in, top to bottom: sessions Claude is working in, sessions waiting on you
+ * (approval, a question, or no status reported), draft tasks, recurring tasks. Each row keeps the cards'
+ * own order; a card moves to another row only when its status (or recurring) changes.
+ */
+const ROWS = 4;
+function rowOf(c: Card): number {
+  if (c.kind === 'session') return c.s.status?.state === 'working' ? 0 : 1;
+  return c.t.recurring ? 3 : 2;
+}
+
+/** Rows whose cards are one line (icons, title, ▶): they say little that the dot or ↻ doesn't. */
+const COMPACT_ROWS = new Set([0, 3]);
 
 interface Group {
   project: Project | null; // null: "Other folders", sessions outside every project
@@ -144,15 +158,33 @@ interface Actions {
   sortable: (grid: HTMLElement) => void;
 }
 
-function card(s: Session, home: string, project: Project | null, act: Actions): HTMLElement {
+/** A one-line card's tooltip: what its full card would show under the title. */
+function sessionTip(s: Session, showCwd: boolean, home: string): string {
+  return [
+    s.name,
+    s.status ? statusTip(s.status) : NO_STATUS,
+    `up ${uptime(s.created)}`,
+    showCwd ? tildify(s.cwd, home) : '',
+    s.todoType ? `Task type: ${s.todoType}` : '',
+    s.attached > 0 ? `Open in ${s.attached} terminal${s.attached === 1 ? '' : 's'}` : '',
+    s.artifacts.length ? `${s.artifacts.length} artifact${s.artifacts.length === 1 ? '' : 's'}` : '',
+    s.note,
+  ].filter(Boolean).join('\n');
+}
+
+/** A session's card; `compact`: one line (dot, title, ⓘ, ✎), the rest in its tooltip. */
+function card(s: Session, home: string, project: Project | null, act: Actions, compact = false): HTMLElement {
   // The folder line only says something when it differs from the project's own folder.
   const showCwd = !project || s.cwd !== project.path;
   return h(
     'div',
-    { class: 'card', draggable: 'true', 'data-key': s.uid },
+    { class: compact ? 'card compact' : 'card', draggable: 'true', 'data-key': s.uid },
     // A stretched link (see .card-link) so the rename button can sit inside the card without nesting in <a>.
     // Not draggable itself: a drag moves the whole card (see sortable).
-    h('a', { class: 'card-link', href: sessionPath(s.id), target: '_blank', draggable: 'false', 'aria-label': `Open ${s.name}` }),
+    h('a', {
+      class: 'card-link', href: sessionPath(s.id), target: '_blank', draggable: 'false', 'aria-label': `Open ${s.name}`,
+      title: compact ? sessionTip(s, showCwd, home) : false,
+    }),
     h(
       'div',
       { class: 'card-top' },
@@ -163,6 +195,13 @@ function card(s: Session, home: string, project: Project | null, act: Actions): 
         : null,
       h('button', { class: 'icon', title: 'Rename', 'aria-label': `Rename ${s.name}`, onclick: () => act.rename(s) }, '✎'),
     ),
+    ...(compact ? [] : sessionDetails(s, showCwd, home, act)),
+  );
+}
+
+/** A full session card's lines under the title: folder, note, and the bottom row. */
+function sessionDetails(s: Session, showCwd: boolean, home: string, act: Actions): (HTMLElement | null)[] {
+  return [
     showCwd ? h('div', { class: 'card-cwd', title: s.cwd }, tildify(s.cwd, home)) : null,
     // The task's note, kept from its card (the whole note: ⓘ)
     s.note ? h('div', { class: 'todo-text' }, s.note) : null,
@@ -181,11 +220,14 @@ function card(s: Session, home: string, project: Project | null, act: Actions): 
           )
         : null,
     ),
-  );
+  ];
 }
 
-/** A draft task: click to edit, ▶ to start it as a new session with the title and note as the first prompt. */
-function todoCard(t: Todo, p: Project, act: Actions): HTMLElement {
+/**
+ * A draft task: click to edit, ▶ to start it as a new session with the title and note as the first prompt.
+ * `compact`: one line (ring, ↻, title, ✕, ▶), the note and type in its tooltip.
+ */
+function todoCard(t: Todo, p: Project, act: Actions, compact = false): HTMLElement {
   const start = h(
     'button',
     {
@@ -196,11 +238,12 @@ function todoCard(t: Todo, p: Project, act: Actions): HTMLElement {
     '▶',
   );
   start.addEventListener('click', () => act.startTodo(t, start));
+  const tip = [t.title, t.typeName ? `Task type: ${t.typeName}` : '', t.text].filter(Boolean).join('\n');
   return h(
     'div',
-    { class: 'card todo', draggable: 'true', 'data-key': t.id },
+    { class: compact ? 'card todo compact' : 'card todo', draggable: 'true', 'data-key': t.id },
     // Stretched like .card-link on session cards: the card opens the editor; the buttons sit above it.
-    h('button', { class: 'card-link todo-edit', 'aria-label': `Edit task ${t.title}`, onclick: () => act.editTodo(p, t) }),
+    h('button', { class: 'card-link todo-edit', 'aria-label': `Edit task ${t.title}`, title: compact ? tip : false, onclick: () => act.editTodo(p, t) }),
     h(
       'div',
       { class: 'card-top' },
@@ -211,15 +254,18 @@ function todoCard(t: Todo, p: Project, act: Actions): HTMLElement {
         : null,
       h('div', { class: 'card-name' }, t.title),
       h('button', { class: 'icon', title: 'Delete draft', 'aria-label': `Delete task ${t.title}`, onclick: () => act.removeTodo(t) }, '✕'),
+      compact ? start : null,
     ),
-    t.text ? h('div', { class: 'todo-text' }, t.text) : null,
-    h(
-      'div',
-      { class: 'card-meta' },
-      h('span', { class: 'todo-tag' }, 'draft'),
-      t.typeName ? h('span', { class: 'type-tag', title: `Task type: ${t.typeName}` }, t.typeName) : null,
-      start,
-    ),
+    compact || !t.text ? null : h('div', { class: 'todo-text' }, t.text),
+    compact
+      ? null
+      : h(
+          'div',
+          { class: 'card-meta' },
+          h('span', { class: 'todo-tag' }, 'draft'),
+          t.typeName ? h('span', { class: 'type-tag', title: `Task type: ${t.typeName}` }, t.typeName) : null,
+          start,
+        ),
   );
 }
 
@@ -307,14 +353,21 @@ function group(g: Group, home: string, act: Actions, ended?: { sessions: EndedSe
   const p = g.project;
   const page = ended !== undefined;
   const running = g.cards.filter((c) => c.kind === 'session').length;
-  const grid = h(
-    'div',
-    { class: 'grid' },
-    ...(g.cards.length
-      ? g.cards.map((c) => (c.kind === 'session' ? card(c.s, home, p, act) : todoCard(c.t, p!, act)))
-      : [h('div', { class: 'empty' }, 'No tasks. + Task starts one.')]),
-  );
-  act.sortable(grid);
+  // One grid per non-empty row (see rowOf), each sortable on its own.
+  const rows: Card[][] = Array.from({ length: ROWS }, () => []);
+  for (const c of g.cards) rows[rowOf(c)].push(c);
+  const grids = rows.flatMap((cards, i) => {
+    if (!cards.length) return [];
+    const compact = COMPACT_ROWS.has(i);
+    const grid = h(
+      'div',
+      { class: 'grid' },
+      ...cards.map((c) => (c.kind === 'session' ? card(c.s, home, p, act, compact) : todoCard(c.t, p!, act, compact))),
+    );
+    act.sortable(grid);
+    return [grid];
+  });
+  const cards = h('div', { class: 'rows' }, ...(grids.length ? grids : [h('div', { class: 'empty' }, 'No tasks. + Task starts one.')]));
   // On the list page a project moves by dragging its heading (see makeProjectsSortable); "Other folders" stays last.
   const movable = !page && !!p;
   return h(
@@ -353,9 +406,9 @@ function group(g: Group, home: string, act: Actions, ended?: { sessions: EndedSe
           )
         : null,
     ),
-    // Sessions and drafts stay in one grid (one order, drag to rearrange); the heading counts both.
+    // Sessions and drafts share one order, shown in fixed rows (drag to rearrange within a row); the heading counts both.
     page ? h('h3', { class: 'section-head' }, `Running · ${running}${g.todos ? ` · Drafts · ${g.todos}` : ''}`) : null,
-    grid,
+    cards,
     p && ended ? endedSection(ended, home, p, act) : null,
     p && g.artifacts.length ? projectArtifacts(p, g.artifacts, act) : null,
   );
@@ -364,6 +417,12 @@ function group(g: Group, home: string, act: Actions, ended?: { sessions: EndedSe
 /** The keys of a grid's cards, in page order. */
 function keysOf(grid: HTMLElement): string[] {
   return [...grid.children].map((el) => (el as HTMLElement).dataset.key).filter((k): k is string => !!k);
+}
+
+/** The keys of a project's cards, row after row: a grid's order, saved with its neighbours' in place. */
+function projectKeys(grid: HTMLElement): string[] {
+  const rows = grid.parentElement;
+  return rows ? [...rows.children].flatMap((el) => keysOf(el as HTMLElement)) : keysOf(grid);
 }
 
 /** The card or project being dragged; the list holds off re-rendering while either is set. */
@@ -377,7 +436,7 @@ interface Drag {
  * Reorder a grid's cards by drag and drop: the card moves in the page as it is dragged over the others
  * (before a card when over its left half, after it when over its right half); on drop `commit` gets the
  * new order. Esc or a drop outside the grid puts it back. Alt+arrow keys move a focused card one place.
- * Cards stay in their own project: a drag over another grid does nothing.
+ * Cards stay in their own row of their project: a drag over another grid does nothing.
  */
 function makeSortable(grid: HTMLElement, drag: Drag, commit: (keys: string[] | null, focus?: string) => void): void {
   let before: string[] = [];
@@ -604,7 +663,7 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
     },
     artifactsOpen: (p) => openArtifacts.has(p.path),
     setArtifactsOpen: (p, open) => void (open ? openArtifacts.add(p.path) : openArtifacts.delete(p.path)),
-    sortable: (grid) => makeSortable(grid, drag, (keys, focus) => void commitOrder(keys, focus)),
+    sortable: (grid) => makeSortable(grid, drag, (keys, focus) => void commitOrder(keys && projectKeys(grid), focus)),
     rename: (s) => rename.open(s.id, s.name),
     todoInfo: (s) => todoInfo.open(s.id),
     newTodo: (p) => todo.open(p),

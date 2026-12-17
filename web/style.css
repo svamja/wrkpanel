@@ -108,6 +108,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 @media (prefers-reduced-motion: reduce) { .project-grip { transition: none; } }
 .project .empty { padding: 14px 16px; border: 1px dashed var(--line); border-radius: 10px; font-size: 14px; }
 
+/* A project's cards in fixed rows (working, waiting, drafts, recurring), each its own grid; a gap, no labels. */
+.rows { display: flex; flex-direction: column; gap: 20px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
 .card {
   position: relative;
@@ -200,6 +202,11 @@ button:disabled { opacity: 0.5; cursor: default; }
 .todo-info.empty-note { color: var(--muted); }
 .todo-start { position: relative; margin-left: auto; padding: 3px 10px; font-size: 11px; line-height: 16px; color: var(--accent); }
 .todo-start:hover { border-color: var(--accent); }
+/* One-line cards (working sessions, recurring tasks): dot or ring, title, icons and ▶ in a single row. */
+.card.compact { padding: 9px 14px; }
+.card.compact .card-name { font-size: 14px; }
+.card.compact .card-top .icon { margin-right: 0; }
+.card.compact .todo-start { margin: -3px -6px -3px 0; padding: 2px 9px; }
 
 /* ---------- artifact links ---------- */
 /* chip on a session card: sits above the stretched card link */
