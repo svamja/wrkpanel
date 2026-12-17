@@ -8,7 +8,8 @@ needs **approval** or has a **question**. Click a card and
 you're in that session's terminal. Answer, approve, close the tab. Sessions live in tmux, so closing the
 tab or restarting wrkpanel never stops Claude.
 
-<img width="1280" height="720" alt="wrkpanel demo" src="https://github.com/user-attachments/assets/2b059407-b760-4a43-a893-55d482e188dd" />
+<img width="1389" height="806" alt="image" src="https://github.com/user-attachments/assets/feb95f0e-1ec9-4105-822c-068f00480f69" />
+
 
 ```sh
 npx wrkpanel       # starts on http://localhost:8855 and opens the browser
