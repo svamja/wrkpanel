@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 — 2026-12-18
 
 - **Global tasks**: recurring tasks that belong to no project. **Belongs to** in the task dialog moves
   a task to **Global** and back; nothing is copied. They show in a **Global tasks** section at the

@@ -1,6 +1,6 @@
 {
   "name": "wrkpanel",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Local web panel for Claude Code sessions running in tmux",
   "keywords": [
     "claude-code",
