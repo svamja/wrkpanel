@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Global tasks**: recurring tasks that belong to no project. **Belongs to** in the task dialog moves
+  a task to **Global** and back; nothing is copied. They show in a **Global tasks** section at the
+  bottom of the list page, and their **▶** asks which project to start in. A global task is always
+  recurring. API: a task's `project` is `''` when global; `PATCH /api/todos/:id` takes `project` to
+  move it; `POST /api/todos/:id/start` takes `{ project }`, which is required for a global task.
+
 ## 1.1.0 — 2026-12-17
 
 - **Card rows**: a project's cards are sorted into three fixed rows: running sessions, drafts,

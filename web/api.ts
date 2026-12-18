@@ -39,10 +39,13 @@ export interface Project {
   added: number;
 }
 
+/** A global task's `project`: it belongs to no project and starts in any (always recurring). */
+export const GLOBAL = '';
+
 /** A parked session: ▶ starts a session in the project with title + text as the first prompt. */
 export interface Todo {
   id: string;
-  /** The project's folder (Project.path). */
+  /** The project's folder (Project.path), or GLOBAL. */
   project: string;
   title: string;
   text: string;
@@ -218,14 +221,16 @@ export const api = {
   /**
    * `type`: a todo type's id, '' for none; undefined: the default type (add) or the todo's own (update).
    * `model`: a `claude --model` name, '' for Claude's default; undefined: the default (add) or the todo's own (update).
+   * `project`: a project path, or GLOBAL; on update a new one moves the task (undefined: it stays).
    */
   addTodo: (project: string, title: string, text: string, type?: string, recurring?: boolean, model?: string) =>
     call<Todo>('POST', '/api/todos', { project, title, text, type, recurring, model }),
-  updateTodo: (id: string, title: string, text: string, type?: string, recurring?: boolean, model?: string) =>
-    call<Todo>('PATCH', `/api/todos/${encodeURIComponent(id)}`, { title, text, type, recurring, model }),
+  updateTodo: (id: string, title: string, text: string, type?: string, recurring?: boolean, model?: string, project?: string) =>
+    call<Todo>('PATCH', `/api/todos/${encodeURIComponent(id)}`, { title, text, type, recurring, model, project }),
   removeTodo: (id: string) => call<void>('DELETE', `/api/todos/${encodeURIComponent(id)}`),
-  /** Start a task (todo). */
-  startTodo: (id: string) => call<Session>('POST', `/api/todos/${encodeURIComponent(id)}/start`, { scheme: systemScheme() }),
+  /** Start a task (todo); `project`: where a global task starts. */
+  startTodo: (id: string, project?: string) =>
+    call<Session>('POST', `/api/todos/${encodeURIComponent(id)}/start`, { scheme: systemScheme(), project }),
   sessionTodo: (id: string) => call<StartedTodo>('GET', `/api/sessions/${encodeURIComponent(id)}/todo`),
   todoTypes: () => call<{ types: TodoType[] }>('GET', '/api/todo-types'),
   addTodoType: (t: Omit<TodoType, 'id' | 'pos'>) => call<TodoType>('POST', '/api/todo-types', t),

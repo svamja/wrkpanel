@@ -1,6 +1,6 @@
-import { api, duration, h, tildify, uptime, type Artifact, type EndedSession, type Project, type Session, type Status, type Todo } from './api';
+import { api, duration, GLOBAL, h, tildify, uptime, type Artifact, type EndedSession, type Project, type Session, type Status, type Todo } from './api';
 import {
-  addProjectDialog, appearanceDialog, artifactList, artifactsDialog, renameDialog, todoDialog, todoInfoDialog, todoTypesDialog,
+  addProjectDialog, appearanceDialog, artifactList, artifactsDialog, renameDialog, startInDialog, todoDialog, todoInfoDialog, todoTypesDialog,
 } from './dialogs';
 import { endedPath, navigate, openSession, projectPath, sessionPath, type Cleanup } from './main';
 import { usageMeter } from './usage';
@@ -90,8 +90,10 @@ function statusRank(c: Card): number {
   return st.state === 'needs' ? 0 : st.state === 'waiting' ? 1 : 3;
 }
 
-/** Projects showing full cards (Details on), by path ('' for "Other folders"); the rest show one-line cards. Kept in this browser. */
+/** Projects showing full cards (Details on), by path ('' for "Other folders", GLOBAL_KEY for global tasks); the rest show one-line cards. Kept in this browser. */
 const FULL_CARDS_KEY = 'wrkpanel.fullCards';
+/** The Global section's key in FULL_CARDS_KEY: not a path, so no project can have it. */
+const GLOBAL_KEY = 'global';
 
 function loadFullCards(): Set<string> {
   try {
@@ -172,8 +174,10 @@ interface Actions {
   removeProject: (p: Project, todos: number) => void;
   rename: (s: Session) => void;
   todoInfo: (s: Session) => void;
-  newTodo: (p: Project) => void;
-  editTodo: (p: Project, t: Todo) => void;
+  /** null: a new global task (from the Global section). */
+  newTodo: (p: Project | null) => void;
+  /** `p`: the project the card shows under; null for a global task. */
+  editTodo: (p: Project | null, t: Todo) => void;
   removeTodo: (t: Todo) => void;
   startTodo: (t: Todo, button: HTMLButtonElement) => void;
   artifacts: (s: { name: string; artifacts: Artifact[] }) => void;
@@ -186,9 +190,9 @@ interface Actions {
   setArtifactsOpen: (p: Project, open: boolean) => void;
   /** Makes a grid's cards draggable into a new order. */
   sortable: (grid: HTMLElement) => void;
-  /** Whether a project shows full cards (Details on) rather than one-line cards; null: "Other folders". */
-  fullCards: (p: Project | null) => boolean;
-  setFullCards: (p: Project | null, on: boolean) => void;
+  /** Whether a section shows full cards (Details on) rather than one-line cards; see FULL_CARDS_KEY for the keys. */
+  fullCards: (key: string) => boolean;
+  setFullCards: (key: string, on: boolean) => void;
 }
 
 /** A one-line card's tooltip: what its full card would show under the title. */
@@ -260,12 +264,15 @@ function sessionDetails(s: Session, showCwd: boolean, home: string, act: Actions
  * A draft task: click to edit, ▶ to start it as a new session with the title and note as the first prompt.
  * `compact`: one line (ring, ↻, title, ✕, ▶), the note and type in its tooltip.
  */
-function todoCard(t: Todo, p: Project, act: Actions, compact = false): HTMLElement {
+function todoCard(t: Todo, p: Project | null, act: Actions, compact = false): HTMLElement {
+  const global = t.project === GLOBAL;
   const start = h(
     'button',
     {
       class: 'todo-start',
-      title: `Start a session with this task as the first prompt${t.recurring ? ' (the task stays: it is recurring)' : ''}`,
+      title: global
+        ? 'Pick a project and start a session there with this task as the first prompt (the task stays)'
+        : `Start a session with this task as the first prompt${t.recurring ? ' (the task stays: it is recurring)' : ''}`,
       'aria-label': `Start ${t.title}`,
     },
     '▶',
@@ -283,10 +290,14 @@ function todoCard(t: Todo, p: Project, act: Actions, compact = false): HTMLEleme
       // A dashed ring where a session card has its status dot: not started yet, and the titles line up.
       h('span', { class: 'status-dot status-draft', 'aria-hidden': 'true' }),
       t.recurring
-        ? h('span', { class: 'recurring', role: 'img', title: 'Recurring: stays here after you start it', 'aria-label': 'Recurring task' }, '↻')
+        ? h('span', {
+            class: 'recurring', role: 'img',
+            title: global ? 'Global: starts in any project and stays here' : 'Recurring: stays here after you start it',
+            'aria-label': global ? 'Global task' : 'Recurring task',
+          }, '↻')
         : null,
       h('div', { class: 'card-name' }, t.title),
-      h('button', { class: 'icon', title: 'Delete draft', 'aria-label': `Delete task ${t.title}`, onclick: () => act.removeTodo(t) }, '✕'),
+      h('button', { class: 'icon', title: global ? 'Delete global task' : 'Delete draft', 'aria-label': `Delete task ${t.title}`, onclick: () => act.removeTodo(t) }, '✕'),
       compact ? start : null,
     ),
     compact || !t.text ? null : h('div', { class: 'todo-text' }, t.text),
@@ -295,7 +306,7 @@ function todoCard(t: Todo, p: Project, act: Actions, compact = false): HTMLEleme
       : h(
           'div',
           { class: 'card-meta' },
-          h('span', { class: 'todo-tag' }, 'draft'),
+          h('span', { class: 'todo-tag' }, global ? 'global' : 'draft'),
           t.typeName ? h('span', { class: 'type-tag', title: `Task type: ${t.typeName}` }, t.typeName) : null,
           start,
         ),
@@ -387,7 +398,7 @@ function group(g: Group, home: string, act: Actions, ended?: { sessions: EndedSe
   const page = ended !== undefined;
   const running = g.cards.filter((c) => c.kind === 'session').length;
   // One grid per non-empty row (see rowOf), each sortable on its own.
-  const compact = !act.fullCards(p);
+  const compact = !act.fullCards(p?.path ?? '');
   const rows: Card[][] = Array.from({ length: ROWS }, () => []);
   for (const c of g.cards) rows[rowOf(c)].push(c);
   rows[0].sort((a, b) => statusRank(a) - statusRank(b)); // stable: each status keeps the drag order
@@ -396,7 +407,7 @@ function group(g: Group, home: string, act: Actions, ended?: { sessions: EndedSe
     const grid = h(
       'div',
       { class: 'grid' },
-      ...cards.map((c) => (c.kind === 'session' ? card(c.s, home, p, act, compact) : todoCard(c.t, p!, act, compact))),
+      ...cards.map((c) => (c.kind === 'session' ? card(c.s, home, p, act, compact) : todoCard(c.t, p, act, compact))),
     );
     act.sortable(grid);
     return [grid];
@@ -440,7 +451,7 @@ function group(g: Group, home: string, act: Actions, ended?: { sessions: EndedSe
             class: 'quiet details-toggle',
             'aria-pressed': compact ? 'false' : 'true',
             title: compact ? 'Show full cards: folder, note, status, uptime, type, artifacts' : 'Show one-line cards (the rest is in each card\'s tooltip)',
-            onclick: () => act.setFullCards(p, compact),
+            onclick: () => act.setFullCards(p?.path ?? '', compact),
           },
           'Details',
         ),
@@ -457,6 +468,46 @@ function group(g: Group, home: string, act: Actions, ended?: { sessions: EndedSe
     cards,
     p && ended ? endedSection(ended, home, p, act) : null,
     p && g.artifacts.length ? projectArtifacts(p, g.artifacts, act) : null,
+  );
+}
+
+/**
+ * Global tasks: recurring tasks that belong to no project, kept for reuse. Last on the list page, after
+ * every project; ▶ asks which project to start in. Not a project: it doesn't move, and has no data-path.
+ */
+function globalSection(todos: Todo[], act: Actions): HTMLElement {
+  const compact = !act.fullCards(GLOBAL_KEY);
+  const grid = h('div', { class: 'grid' }, ...todos.map((t) => todoCard(t, null, act, compact)));
+  act.sortable(grid);
+  return h(
+    'section',
+    { class: 'project global-tasks' },
+    h(
+      'header',
+      { class: 'project-head' },
+      h(
+        'div',
+        { class: 'project-title' },
+        h('h2', {}, 'Global tasks'),
+        h('span', { class: 'global-note' }, 'Start in any project'),
+      ),
+      h(
+        'div',
+        { class: 'project-actions' },
+        h(
+          'button',
+          {
+            class: 'quiet details-toggle',
+            'aria-pressed': compact ? 'false' : 'true',
+            title: compact ? 'Show full cards: note, type' : 'Show one-line cards (the rest is in each card\'s tooltip)',
+            onclick: () => act.setFullCards(GLOBAL_KEY, compact),
+          },
+          'Details',
+        ),
+        h('button', { class: 'primary', title: 'A recurring task that starts in any project', onclick: () => act.newTodo(null) }, '+ Global task'),
+      ),
+    ),
+    h('div', { class: 'rows' }, grid),
   );
 }
 
@@ -653,6 +704,9 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
   const rename = renameDialog(() => refreshNow());
   // Started or saved from the dialog: the session's card goes first; clicking it opens the session.
   const todo = todoDialog(() => refreshNow());
+  const startIn = startInDialog(() => refreshNow()); // ▶ on a global task
+  /** The projects from the last refresh, for the task dialog's and the start dialog's project lists. */
+  let projectList: Project[] = [];
   const todoInfo = todoInfoDialog();
   const todoTypes = todoTypesDialog(() => refreshNow());
   const artifacts = artifactsDialog();
@@ -710,11 +764,10 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
     },
     artifactsOpen: (p) => openArtifacts.has(p.path),
     setArtifactsOpen: (p, open) => void (open ? openArtifacts.add(p.path) : openArtifacts.delete(p.path)),
-    fullCards: (p) => fullCards.has(p?.path ?? ''),
-    setFullCards(p, on) {
-      const path = p?.path ?? '';
-      if (on) fullCards.add(path);
-      else fullCards.delete(path);
+    fullCards: (key) => fullCards.has(key),
+    setFullCards(key, on) {
+      if (on) fullCards.add(key);
+      else fullCards.delete(key);
       saveFullCards(fullCards);
       lastKey = ''; // nothing the server sends changed: draw again anyway
       refreshNow();
@@ -722,10 +775,11 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
     sortable: (grid) => makeSortable(grid, drag, (keys, focus) => void commitOrder(keys && projectKeys(grid), focus)),
     rename: (s) => rename.open(s.id, s.name),
     todoInfo: (s) => todoInfo.open(s.id),
-    newTodo: (p) => todo.open(p),
-    editTodo: (p, t) => todo.open(p, t),
+    newTodo: (p) => todo.open(projectList, p),
+    editTodo: (p, t) => todo.open(projectList, p, t),
     async removeTodo(t) {
-      if (!confirm(`Delete the draft "${t.title}"?`)) return;
+      const what = t.project === GLOBAL ? `the global task "${t.title}"? Every project loses it` : `the draft "${t.title}"`;
+      if (!confirm(`Delete ${what}?`)) return;
       try {
         await api.removeTodo(t.id);
       } catch (err) {
@@ -734,6 +788,7 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
       refreshNow();
     },
     async startTodo(t, button) {
+      if (t.project === GLOBAL) return startIn.open(t, projectList); // the card stays: no need to disable ▶
       button.disabled = true;
       try {
         await api.startTodo(t.id);
@@ -792,6 +847,7 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
     addProject.el,
     rename.el,
     todo.el,
+    startIn.el,
     todoInfo.el,
     todoTypes.el,
     artifacts.el,
@@ -816,6 +872,7 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
         only ? api.history(only, ENDED_MAX) : Promise.resolve(undefined),
       ]);
       if (!alive) return;
+      projectList = projects;
       status.textContent = '';
       status.className = 'status';
       // Re-render only when something visible changed (keeps hover/focus stable), but uptime ticks.
@@ -837,10 +894,12 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
             g ? group(g, home, act, ended) : h('div', { class: 'empty' }, `${tildify(only, home)} is not a wrkpanel project.`),
           );
         } else {
+          const global = todos.filter((t) => t.project === GLOBAL);
           groups.replaceChildren(
             ...(list.length
               ? list.map((g) => group(g, home, act))
               : [h('div', { class: 'empty' }, 'No projects yet. Add a project folder, then start sessions in it.')]),
+            ...(global.length ? [globalSection(global, act)] : []),
           );
         }
         if (refocus) {
@@ -887,6 +946,7 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
     addProject.el.remove();
     rename.el.remove();
     todo.el.remove();
+    startIn.el.remove();
     todoInfo.el.remove();
     todoTypes.el.remove();
     artifacts.el.remove();

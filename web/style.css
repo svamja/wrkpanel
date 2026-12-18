@@ -93,6 +93,8 @@ button:disabled { opacity: 0.5; cursor: default; }
   text-align: left;
 }
 .project-actions { display: flex; gap: 4px; flex: none; }
+/* Global tasks (last on the list page): what the section is for, where a project shows its folder */
+.global-note { font-size: 12px; color: var(--muted); white-space: nowrap; }
 /* Details: full cards (pressed) or one-line cards, per project */
 .details-toggle[aria-pressed='true'] { border-color: var(--line); color: var(--text); }
 /* list page: drag a project by its heading; the grip sits in the left gutter and shows on hover */

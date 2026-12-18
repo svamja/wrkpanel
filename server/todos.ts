@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { db } from './db.js';
+import { isProject } from './projects.js';
 import { startSession } from './sessions.js';
 import type { ClaudeTheme } from './settings.js';
 import { defaultTypeId, resolveTypeId, typeOf, type TodoType } from './todoTypes.js';
@@ -16,11 +17,15 @@ import { HttpError, MODEL_RE, type Session } from './tmux.js';
  * A todo can have a type (todoTypes.ts): its instructions go after the title and note in the first
  * prompt, and its start mode picks Claude's permission mode. The type is read when the todo starts.
  * A todo can also pick a model (`claude --model`); none means Claude's default.
+ *
+ * A global todo (project GLOBAL) belongs to no project: it is kept for reuse and starts in whichever
+ * project you pick at ▶ Start. It is always recurring, since a one-shot one would be gone after a single
+ * start. Moving a todo between a project and global changes its `project`; nothing is copied.
  */
 export interface Todo {
   /** `t-` + 12 hex chars. */
   id: string;
-  /** The project's folder (Project.path). */
+  /** The project's folder (Project.path), or GLOBAL. */
   project: string;
   title: string;
   text: string;
@@ -37,6 +42,9 @@ export interface Todo {
   /** `claude --model` for its sessions (an alias or a full name), or null for Claude's default. */
   model: string | null;
 }
+
+/** A global todo's `project`: no project, started in any. */
+export const GLOBAL = '';
 
 const TODO_ID_RE = /^t-[0-9a-f]{12}$/;
 /**
@@ -80,7 +88,21 @@ function assertFits(t: Pick<Todo, 'title' | 'text'>, type: TodoType | null): voi
   throw new HttpError(400, `task is too long (max ${MAX_PROMPT_BYTES / 1000} KB${type?.instructions ? `, with the "${type.name}" instructions` : ''})`);
 }
 
-type TodoInput = { title?: unknown; text?: unknown; type?: unknown; recurring?: unknown; model?: unknown };
+type TodoInput = { title?: unknown; text?: unknown; type?: unknown; recurring?: unknown; model?: unknown; project?: unknown };
+
+/** `project` from the browser: one of your projects, or GLOBAL (''). */
+function projectOf(input: unknown): string {
+  if (input === GLOBAL || isProject(input)) return input as string;
+  throw new HttpError(400, 'project must be one of your projects, or empty for a global task');
+}
+
+/** A global todo is always recurring: left out, that is what it gets; false is refused. */
+function recurringFor(project: string, input: TodoInput, fallback: boolean): boolean {
+  if (project !== GLOBAL) return recurringOf(input, fallback);
+  if (input.recurring === false) throw new HttpError(400, 'a global task is always recurring');
+  recurringOf(input, true); // still check its type
+  return true;
+}
 
 /** `model` from the browser: a model name, null / '' for Claude's default, or left out (`fallback`). */
 function modelOf(input: TodoInput, fallback: string | null): string | null {
@@ -121,15 +143,16 @@ export function listTodos(): Todo[] {
 }
 
 /**
- * `project` must be a project path from the list; the caller checks that. `type`: a type id, or
- * null / '' for none; left out, the todo gets the default type. `recurring` left out: not recurring.
+ * `project` must be a project path from the list, or GLOBAL. `type`: a type id, or null / '' for none;
+ * left out, the todo gets the default type. `recurring` left out: not recurring (global: recurring).
  * `model` left out, null or '': Claude's default.
  */
-export function addTodo(project: string, input: TodoInput): Todo {
+export function addTodo(input: TodoInput): Todo {
   const now = Date.now();
+  const project = projectOf(input.project);
   const fields = clean(input);
   const type = input.type === undefined ? defaultTypeId() : resolveTypeId(input.type);
-  const recurring = recurringOf(input, false);
+  const recurring = recurringFor(project, input, false);
   const model = modelOf(input, null);
   assertFits(fields, typeOf(type));
   const id = `t-${randomBytes(6).toString('hex')}`;
@@ -137,19 +160,24 @@ export function addTodo(project: string, input: TodoInput): Todo {
   return get(id)!;
 }
 
-/** `type`, `recurring` or `model` left out keeps the todo's own. */
+/**
+ * `type`, `recurring`, `model` or `project` left out keeps the todo's own. A new `project` (a project
+ * path, or GLOBAL) moves the todo there, last among its cards; moving it to GLOBAL makes it recurring.
+ */
 export function updateTodo(id: string, input: TodoInput): Todo {
   assertTodoId(id);
   const old = get(id);
   if (!old) throw new HttpError(404, 'task not found');
   const { title, text } = clean(input);
+  const project = input.project === undefined || input.project === old.project ? old.project : projectOf(input.project);
+  const pos = project === old.project ? old.pos : Date.now(); // moved: last in its new place
   const type = input.type === undefined ? old.type : resolveTypeId(input.type);
-  const recurring = recurringOf(input, old.recurring);
+  const recurring = recurringFor(project, input, old.recurring);
   const model = modelOf(input, old.model);
   assertFits({ title, text }, typeOf(type));
   const { changes } = db()
-    .prepare('UPDATE todos SET title = ?, text = ?, type = ?, recurring = ?, model = ? WHERE id = ?')
-    .run(title, text, type, recurring ? 1 : 0, model, id);
+    .prepare('UPDATE todos SET project = ?, pos = ?, title = ?, text = ?, type = ?, recurring = ?, model = ? WHERE id = ?')
+    .run(project, pos, title, text, type, recurring ? 1 : 0, model, id);
   if (!changes) throw new HttpError(404, 'task not found');
   return get(id)!;
 }
@@ -167,16 +195,26 @@ export function removeTodo(id: string): void {
  * deleted before the (slow) tmux calls, so a double click or a second tab can't start it twice, and
  * put back if the session fails to start. A recurring todo is left as it is (each start is a new
  * session; the page disables ▶ while one starts). The session's card goes first in the project.
+ *
+ * `project` is where a global todo starts: one of your projects, required for a global todo. A
+ * project's todo starts in its own project; another one given is refused.
  */
-export async function startTodo(id: string, theme?: ClaudeTheme): Promise<Session> {
+export async function startTodo(id: string, theme?: ClaudeTheme, project?: unknown): Promise<Session> {
   assertTodoId(id);
   const todo = get(id);
   if (!todo) throw new HttpError(404, 'task not found');
+  let cwd = todo.project;
+  if (todo.project === GLOBAL) {
+    if (!isProject(project)) throw new HttpError(400, 'pick one of your projects to start this global task in');
+    cwd = project as string;
+  } else if (project !== undefined && project !== todo.project) {
+    throw new HttpError(400, 'this task belongs to another project');
+  }
   const type = typeOf(todo.type);
   assertFits(todo, type);
   const start = () =>
     startSession({
-      name: todo.title, cwd: todo.project, prompt: promptOf(todo), message: messageOf(todo, type), todoId: todo.id, front: true, theme,
+      name: todo.title, cwd, prompt: promptOf(todo), message: messageOf(todo, type), todoId: todo.id, front: true, theme,
       type: type && { name: type.name, instructions: type.instructions, mode: type.mode }, model: todo.model ?? undefined,
     });
   if (todo.recurring) return start();

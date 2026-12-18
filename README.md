@@ -106,6 +106,12 @@ its sessions or project list.
   which refuses longer commands). Removing a project keeps its drafts; they show again if you add the
   folder back. Tick **Recurring** in a task's dialog to keep it as a draft after **▶ Start** (its card
   shows **↻**): each start opens a new session from it, for work you run again and again.
+- **Global tasks**: recurring tasks that belong to no project, for work you run in many projects (a
+  dependency review, a release checklist). Set **Belongs to** in a task's dialog to **Global (any
+  project)** to move it there, or back to a project to move it back. Nothing is copied. A global task is
+  always recurring. Global tasks show in their own **Global tasks** section at the bottom of the list
+  page, after every project. **+ Global task** adds one there. Their **▶** asks which project to start
+  in, and offers the one you used last. In the task dialog, **Start in** picks it for **▶ Start**.
 - **Task types**: prebuilt instructions that go with a task. A task's **Type** (in its dialog) adds the
   type's instructions after the title and note when it starts, and starts Claude in the type's mode
   (`--permission-mode plan`, `auto` or `acceptEdits`, or as usual). **Task types** (top of the page)

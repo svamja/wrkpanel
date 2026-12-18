@@ -1,5 +1,5 @@
 import {
-  api, artifactName, h, MODE_LABEL, MODEL_LABEL, tildify, uptime,
+  api, artifactName, GLOBAL, h, MODE_LABEL, MODEL_LABEL, tildify, uptime,
   type Appearance, type Artifact, type EndedSession, type Project, type Scheme, type Session, type StartedTodo, type StartMode, type Todo, type TodoType,
 } from './api';
 import {
@@ -128,10 +128,14 @@ const modelLabel = (model: string | null) => (model ? (MODEL_LABEL[model] ?? mod
  * starts a session with it as the first prompt; "Save Draft" parks it as a card, whose ▶ starts it
  * later. `onSaved` gets the started session's id, or nothing for a draft. The Type list is fetched on
  * open; a new task starts on the default type. Model is unset by default: Claude starts with its own default model.
+ *
+ * "Belongs to" picks the task's project, or Global: a task kept for reuse that starts in any project
+ * (always recurring). Changing it moves the task. A global task's ▶ Start runs in the "Start in" project.
  */
 export function todoDialog(onSaved: (startedId?: string) => void): {
   el: HTMLDialogElement;
-  open: (p: Project, todo?: Todo) => void;
+  /** `p`: the project it was opened from (null: the Global section); `projects`: every project, for the pickers. */
+  open: (projects: Project[], p: Project | null, todo?: Todo) => void;
 } {
   const title = h('input', { name: 'title', required: true, maxlength: '120', placeholder: 'e.g. Add CSV export to reports', autocomplete: 'off' });
   const text = h('textarea', { name: 'text', rows: '8', placeholder: 'Details for Claude: what to do, where to look, how to check it' });
@@ -146,7 +150,21 @@ export function todoDialog(onSaved: (startedId?: string) => void): {
   }
   fillModels('');
   const recurring = h('input', { type: 'checkbox', name: 'recurring' });
-  let project: Project | null = null;
+  const scope = h('select', { name: 'scope', title: 'Global: kept for reuse, started in any project (always recurring)' });
+  const startIn = h('select', { name: 'start-in', title: 'The project a global task starts in' });
+  const startInLabel = h('label', {}, 'Start in', startIn);
+  /** Recurring as the user left it, put back when Belongs to turns from Global to a project. */
+  let ownRecurring = false;
+  /** Global: recurring is forced on and the Start in list shows. */
+  function showScope(): void {
+    const global = scope.value === GLOBAL;
+    if (global && !recurring.disabled) ownRecurring = recurring.checked;
+    else if (!global && recurring.disabled) recurring.checked = ownRecurring;
+    if (global) recurring.checked = true;
+    recurring.disabled = global;
+    startInLabel.hidden = !global;
+  }
+  scope.addEventListener('change', showScope);
   let editing: Todo | null = null;
   let types: TodoType[] | null = null; // null until fetched: the server picks (default, or the todo's own)
   const d = formDialog({
@@ -154,17 +172,23 @@ export function todoDialog(onSaved: (startedId?: string) => void): {
     alt: 'Save Draft',
     fields: [
       h('label', {}, 'Title', title),
+      h('div', { class: 'form-row' }, h('label', {}, 'Belongs to', scope), startInLabel),
       h('label', {}, 'Type', type, hint),
       h('label', {}, 'Model', model),
       h('label', {}, 'Note', text),
-      h('label', { class: 'check', title: 'Each ▶ Start opens a new session and the task stays here as a draft' }, recurring, '↻ Recurring: keep this task after starting it'),
+      h(
+        'label',
+        { class: 'check', title: 'Each ▶ Start opens a new session and the task stays here as a draft (a global task always does)' },
+        recurring,
+        '↻ Recurring: keep this task after starting it',
+      ),
     ],
     async onSubmit(close, draft) {
       const t = types ? type.value : undefined;
-      let saved: Todo | null = null;
-      if (editing) saved = await api.updateTodo(editing.id, title.value, text.value, t, recurring.checked, model.value);
-      else if (project) saved = await api.addTodo(project.path, title.value, text.value, t, recurring.checked, model.value);
-      if (!saved) return;
+      const where = scope.value;
+      const saved = editing
+        ? await api.updateTodo(editing.id, title.value, text.value, t, recurring.checked, model.value, where)
+        : await api.addTodo(where, title.value, text.value, t, recurring.checked, model.value);
       editing = saved; // a failed start below leaves it saved: pressing again updates, not adds
       if (draft) {
         close();
@@ -172,7 +196,8 @@ export function todoDialog(onSaved: (startedId?: string) => void): {
       }
       let session: Session;
       try {
-        session = await api.startTodo(saved.id);
+        if (where === GLOBAL) rememberStartIn(startIn.value);
+        session = await api.startTodo(saved.id, where === GLOBAL ? startIn.value : undefined);
       } catch (err) {
         onSaved(); // the card shows the saved draft
         throw new Error(`Saved as a draft, but the session did not start: ${(err as Error).message}`);
@@ -208,21 +233,29 @@ export function todoDialog(onSaved: (startedId?: string) => void): {
   let seq = 0;
   return {
     el: d.el,
-    open(p: Project, todo?: Todo) {
-      project = p;
+    open(projects: Project[], p: Project | null, todo?: Todo) {
       editing = todo ?? null;
       types = null;
       type.replaceChildren(h('option', {}, todo ? (todo.typeName ?? 'None') : 'Loading…'));
       type.disabled = true;
       hint.textContent = '';
-      d.open(todo ? 'Edit task' : `New task in ${p.name}`);
-      fillModels(todo?.model ?? ''); // after open(): form.reset() would put back the first fill's choice
+      recurring.disabled = false; // before open(): form.reset() leaves a disabled box disabled
+      d.open(todo ? (todo.project === GLOBAL ? 'Edit global task' : 'Edit task') : p ? `New task in ${p.name}` : 'New global task');
+      // after open(): form.reset() would put back the first fill's choices and clear the fields
+      fillModels(todo?.model ?? '');
+      const own = todo ? todo.project : (p?.path ?? GLOBAL);
+      scope.replaceChildren(
+        ...projects.map((x) => h('option', { value: x.path, selected: x.path === own }, x.name)),
+        h('option', { value: GLOBAL, selected: own === GLOBAL }, 'Global (any project)'),
+      );
+      fillProjects(startIn, projects, p?.path);
       if (todo) {
-        // after open(): form.reset() would clear them
         title.value = todo.title;
         text.value = todo.text;
         recurring.checked = todo.recurring;
       }
+      ownRecurring = recurring.checked;
+      showScope();
       const n = ++seq;
       api
         .todoTypes()
@@ -230,6 +263,59 @@ export function todoDialog(onSaved: (startedId?: string) => void): {
         .catch(() => {
           if (n === seq) hint.textContent = 'Could not load the types; saving keeps the task\'s type (a new one gets the default).';
         });
+    },
+  };
+}
+
+/** The project a global task last started in, kept in this browser: the next start's default. */
+const START_IN_KEY = 'wrkpanel.globalStartIn';
+
+function rememberStartIn(path: string): void {
+  try {
+    localStorage.setItem(START_IN_KEY, path);
+  } catch {
+    // private mode or storage full: the default is the first project
+  }
+}
+
+/** Fill a project list; picks `prefer`, else the project a global task last started in, else the first. */
+function fillProjects(select: HTMLSelectElement, projects: Project[], prefer?: string): void {
+  let last: string | null = null;
+  try {
+    last = localStorage.getItem(START_IN_KEY);
+  } catch {
+    // no storage: the first project
+  }
+  const pick = [prefer, last].find((x) => x && projects.some((p) => p.path === x)) ?? projects[0]?.path;
+  select.replaceChildren(...projects.map((p) => h('option', { value: p.path, selected: p.path === pick }, p.name)));
+}
+
+/** ▶ on a global task: pick the project to start it in. `onStarted` gets the new session's id. */
+export function startInDialog(onStarted: (id: string) => void): {
+  el: HTMLDialogElement;
+  open: (todo: Todo, projects: Project[]) => void;
+} {
+  const select = h('select', { name: 'project', required: true });
+  let todo: Todo | null = null;
+  const d = formDialog({
+    submit: '▶ Start',
+    fields: [h('label', {}, 'Start in', select)],
+    async onSubmit(close) {
+      if (!todo) return;
+      if (!select.value) throw new Error('Add a project first: a global task starts in one of your projects.');
+      rememberStartIn(select.value);
+      const session = await api.startTodo(todo.id, select.value);
+      close();
+      onStarted(session.id);
+    },
+  });
+  return {
+    el: d.el,
+    open(t: Todo, projects: Project[]) {
+      todo = t;
+      d.open(`Start "${t.title}"`);
+      fillProjects(select, projects); // after open(): form.reset() would put back the first option
+      select.focus();
     },
   };
 }

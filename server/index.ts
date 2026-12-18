@@ -9,14 +9,14 @@ import { bridge, killAllAttach } from './attach.js';
 import { DB_FILE, DEV, DEV_PORT, HOST, ID_RE, PORT, UID_RE, WEB_DIR } from './config.js';
 import { closeDb, db } from './db.js';
 import { reorder } from './order.js';
-import { addProject, isProject, listProjects, removeProject, reorderProjects } from './projects.js';
+import { addProject, listProjects, removeProject, reorderProjects } from './projects.js';
 import {
   listEnded, onHook, reconcile, rename, resumeSession, sessionTodo, sessionView, syncLive, syncOne, terminate,
 } from './sessions.js';
 import { claudeTheme, getAppearance, saveAppearance, schemeOf } from './settings.js';
 import { checkInterrupts, forget, handleHook } from './status.js';
 import { getUsage, reportUsage } from './usage.js';
-import { addTodo, listTodos, removeTodo, startTodo, updateTodo } from './todos.js';
+import { addTodo, GLOBAL, listTodos, removeTodo, startTodo, updateTodo } from './todos.js';
 import { addType, listTypes, removeType, setDefaultType, updateType } from './todoTypes.js';
 import { HttpError, assertId, init, listSessions, recentFolders, type Session } from './tmux.js';
 
@@ -105,7 +105,8 @@ app.get('/api/sessions', async () => {
     home: homedir(),
     projects,
     sessions: sessions.map((s) => ({ ...s, artifacts: artifactsOf(s.uid) })),
-    todos: listTodos().filter((t) => paths.has(t.project)), // a removed project's todos wait in the file
+    // A removed project's todos wait in the database; global ones (project '') show on their own.
+    todos: listTodos().filter((t) => t.project === GLOBAL || paths.has(t.project)),
     // Every artifact ever linked, with the folders it came from; the page puts each under its project.
     artifacts: listArtifacts(),
   };
@@ -205,13 +206,10 @@ app.delete<{ Querystring: { path?: string } }>('/api/projects', async (req, repl
 
 type TodoBody = { project?: unknown; title?: unknown; text?: unknown; type?: unknown; recurring?: unknown; model?: unknown };
 
-app.post<{ Body: TodoBody }>('/api/todos', async (req, reply) => {
-  const project = req.body?.project;
-  if (typeof project !== 'string' || !isProject(project)) {
-    throw new HttpError(400, 'project must be one of your projects');
-  }
-  return reply.code(201).send(addTodo(project, req.body ?? {}));
-});
+// `project`: one of your projects, or '' for a global task (always recurring; it starts in any project).
+app.post<{ Body: TodoBody }>('/api/todos', async (req, reply) => reply.code(201).send(addTodo(req.body ?? {})));
+
+// `project` given moves the task: to another project, or to global ('').
 
 app.patch<{ Params: { id: string }; Body: TodoBody }>('/api/todos/:id', async (req) => updateTodo(req.params.id, req.body ?? {}));
 
@@ -223,8 +221,9 @@ app.delete<{ Params: { id: string } }>('/api/todos/:id', async (req, reply) => {
 // ▶: start a session from the todo (todo text = first prompt); the todo is removed, unless it is recurring.
 // A task (todo) is the only way to start a session.
 // `scheme` ('dark' | 'light'): what the page shows, for Claude's theme (settings.ts claudeTheme()).
-app.post<{ Params: { id: string }; Body: { scheme?: unknown } }>('/api/todos/:id/start', async (req, reply) => {
-  const session = await startTodo(req.params.id, claudeTheme(getAppearance(), schemeOf(req.body?.scheme)));
+// `project`: the project a global task starts in (required for one).
+app.post<{ Params: { id: string }; Body: { scheme?: unknown; project?: unknown } }>('/api/todos/:id/start', async (req, reply) => {
+  const session = await startTodo(req.params.id, claudeTheme(getAppearance(), schemeOf(req.body?.scheme)), req.body?.project);
   forget(session.id);
   return reply.code(201).send(session);
 });
