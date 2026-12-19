@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-- **+ Session** in a project's heading: starts an empty session (no first message) named
+- **New session** (terminal icon) in a project's heading: starts an empty session (no first message) named
   `untitled <yyyy-mm-dd>` and opens it. API: `POST /api/projects/session` takes `{ path, scheme }`.
+- Project heading actions are icons: **Details** is a window-style maximize (□) / minimize (–) toggle, **Remove** a trash icon.
 
 ## 1.2.0 — 2026-12-18
 

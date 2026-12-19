@@ -88,7 +88,7 @@ its sessions or project list.
 
 - **Add project**: pick a folder (suggestions come from your recent Claude projects). Sessions are grouped
   under their project. The list is kept in `~/.config/wrkpanel/wrkpanel.db` (`WRKPANEL_DATA` moves it).
-  **Remove** only drops it from wrkpanel; the folder and any running sessions are left alone, and those
+  **Remove** (the trash icon in its heading) only drops it from wrkpanel; the folder and any running sessions are left alone, and those
   sessions show under **Other folders**.
 - **Project page**: click a project's name (the **›** next to it) for its own page: its cards (running
   sessions and draft tasks, in the same rows and order as on the list), and the sessions that ended (latest 100, with how many there are in all). An ended row shows
@@ -105,7 +105,7 @@ its sessions or project list.
   which refuses longer commands). Removing a project keeps its drafts; they show again if you add the
   folder back. Tick **Recurring** in a task's dialog to keep it as a draft after **▶ Start** (its card
   shows **↻**): each start opens a new session from it, for work you run again and again.
-- **+ Session** in a project: starts Claude in the project's folder with no first message, named
+- **New session** (the terminal icon in a project's heading): starts Claude in the project's folder with no first message, named
   **untitled <yyyy-mm-dd>** (today's date), and opens it. Its card goes first in the project; rename it
   with ✎.
 - **Global tasks**: recurring tasks that belong to no project, for work you run in many projects (a
@@ -137,8 +137,8 @@ its sessions or project list.
   **recurring** tasks. Sessions go by what needs you first: red (a prompt), orange (waiting), empty
   ring (no status), then green (working); a card moves when its status changes.
 - **Details**: cards are one line each (dot or ↻, title, ⓘ, ✎ or ✕, ▶); hover a card for the rest
-  (status, uptime, folder, type, note). **Details** in a project's heading switches it to full cards
-  and back. The choice is kept per project in this browser.
+  (status, uptime, folder, type, note). **Details** (the maximize square in a project's heading) switches
+  it to full cards, and the minimize line back. The choice is kept per project in this browser.
 - **Card order**: within each row (and each status), cards keep one order per project. A new card goes
   last; a started task's session goes first (the other cards keep their order). Drag a card onto
   another in its row to move it there (left half: before it, right half: after it); Esc or dropping

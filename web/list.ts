@@ -48,22 +48,50 @@ function statusText(st: Status | null): HTMLElement | null {
 
 const SVG = 'http://www.w3.org/2000/svg';
 
-/** How many terminals have the session open (wrkpanel tabs and real terminals alike): a terminal icon and ×n. */
-function attachedBadge(n: number): HTMLElement {
+/** A stroked line icon (Lucide-style, 24×24 grid) drawn in the text colour: one path per entry. */
+function svgIcon(paths: string[], size = 16, viewBox = '0 0 24 24'): SVGSVGElement {
   const svg = document.createElementNS(SVG, 'svg');
-  for (const [k, v] of Object.entries({ viewBox: '0 0 16 16', width: '13', height: '13', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) {
+  for (const [k, v] of Object.entries({ viewBox, width: String(size), height: String(size), fill: 'none', stroke: 'currentColor', 'stroke-width': viewBox === '0 0 24 24' ? '2' : '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) {
     svg.setAttribute(k, v);
   }
-  for (const [tag, attrs] of [
-    ['rect', { x: '1.5', y: '2.5', width: '13', height: '11', rx: '2' }],
-    ['path', { d: 'M4.5 6.5 6.5 8l-2 1.5M8.5 10h3' }],
-  ] as const) {
-    const el = document.createElementNS(SVG, tag);
-    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  for (const d of paths) {
+    const el = document.createElementNS(SVG, 'path');
+    el.setAttribute('d', d);
     svg.append(el);
   }
+  return svg;
+}
+
+/** The icons of a project's heading actions. */
+const ICON = {
+  /** Details off: show full cards. A window's maximize button (a square), on a 16×16 grid. */
+  maximize: ['M3.5 3.5h9v9h-9z'],
+  /** Details on: back to one-line cards. A window's minimize button (a flat line), on a 16×16 grid. */
+  minimize: ['M3 8h10'],
+  trash: ['M3 6h18', 'M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6', 'M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2', 'M10 11v6', 'M14 11v6'],
+  /** A terminal window, drawn on a 16×16 grid (see svgIcon's viewBox). */
+  terminal: ['M3.5 2.5h9a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z', 'M4.5 6.5 6.5 8l-2 1.5M8.5 10h3'],
+};
+
+/** The Details toggle in a section's heading: full cards (pressed) or one-line cards; the icon shows what a click does. */
+function detailsToggle(compact: boolean, fullTip: string, onclick: () => void): HTMLElement {
+  return h(
+    'button',
+    {
+      class: 'quiet action-icon details-toggle',
+      'aria-pressed': compact ? 'false' : 'true',
+      'aria-label': 'Details',
+      title: compact ? `Show full cards: ${fullTip}` : 'Show one-line cards (the rest is in each card\'s tooltip)',
+      onclick,
+    },
+    svgIcon(compact ? ICON.maximize : ICON.minimize, 16, '0 0 16 16'),
+  );
+}
+
+/** How many terminals have the session open (wrkpanel tabs and real terminals alike): a terminal icon and ×n. */
+function attachedBadge(n: number): HTMLElement {
   const label = `Open in ${n} terminal${n === 1 ? '' : 's'} (wrkpanel tabs count)`;
-  return h('span', { class: 'attached', title: label, 'aria-label': label }, svg, `×${n}`);
+  return h('span', { class: 'attached', title: label, 'aria-label': label }, svgIcon(ICON.terminal, 13, '0 0 16 16'), `×${n}`);
 }
 
 /** One card in a project's grid. Sessions and todos share one order (pos): new cards go last, started todos first, drag and drop moves any within its row. */
@@ -447,27 +475,29 @@ function group(g: Group, home: string, act: Actions, ended?: { sessions: EndedSe
       h(
         'div',
         { class: 'project-actions' },
-        h(
-          'button',
-          {
-            class: 'quiet details-toggle',
-            'aria-pressed': compact ? 'false' : 'true',
-            title: compact ? 'Show full cards: folder, note, status, uptime, type, artifacts' : 'Show one-line cards (the rest is in each card\'s tooltip)',
-            onclick: () => act.setFullCards(p?.path ?? '', compact),
-          },
-          'Details',
-        ),
+        detailsToggle(compact, 'folder, note, status, uptime, type, artifacts', () => act.setFullCards(p?.path ?? '', compact)),
         p
-          ? h('button', { class: 'quiet', title: 'Remove from wrkpanel (folder and sessions are not touched)', onclick: () => act.removeProject(p, g.todos) }, 'Remove')
+          ? h(
+              'button',
+              {
+                class: 'quiet action-icon',
+                'aria-label': `Remove ${p.name}`,
+                title: 'Remove from wrkpanel (folder and sessions are not touched)',
+                onclick: () => act.removeProject(p, g.todos),
+              },
+              svgIcon(ICON.trash),
+            )
           : null,
         p
           ? h(
               'button',
               {
-                title: 'Start Claude here with no message, named "untitled <date>", and open it',
+                class: 'action-icon',
+                'aria-label': 'New session',
+                title: 'New session: start Claude here with no message, named "untitled <date>", and open it',
                 onclick: (e: Event) => act.emptySession(p, e.currentTarget as HTMLButtonElement),
               },
-              '+ Session',
+              svgIcon(ICON.terminal, 16, '0 0 16 16'),
             )
           : null,
         p
@@ -506,16 +536,7 @@ function globalSection(todos: Todo[], act: Actions): HTMLElement {
       h(
         'div',
         { class: 'project-actions' },
-        h(
-          'button',
-          {
-            class: 'quiet details-toggle',
-            'aria-pressed': compact ? 'false' : 'true',
-            title: compact ? 'Show full cards: note, type' : 'Show one-line cards (the rest is in each card\'s tooltip)',
-            onclick: () => act.setFullCards(GLOBAL_KEY, compact),
-          },
-          'Details',
-        ),
+        detailsToggle(compact, 'note, type', () => act.setFullCards(GLOBAL_KEY, compact)),
         h('button', { class: 'primary', title: 'A recurring task that starts in any project', onclick: () => act.newTodo(null) }, '+ Global task'),
       ),
     ),
