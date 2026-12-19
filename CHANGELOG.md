@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **+ Session** in a project's heading: starts an empty session (no first message) named
+  `untitled <yyyy-mm-dd>` and opens it. API: `POST /api/projects/session` takes `{ path, scheme }`.
+
 ## 1.2.0 — 2026-12-18
 
 - **Global tasks**: recurring tasks that belong to no project. **Belongs to** in the task dialog moves

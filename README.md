@@ -99,13 +99,15 @@ its sessions or project list.
   named after the title and sends the title and note as Claude's first message. It does not open the
   session: its card shows first in the project; click it to open the session. A title alone is sent
   as the message. **Save Draft** parks the task instead: it shows as a **draft** card (a dashed ring where
-  a session has its status dot) in the project; click it to edit, ✕ to delete, and its **▶** starts it later. Every session starts
-  from a task. Once started, the
+  a session has its status dot) in the project; click it to edit, ✕ to delete, and its **▶** starts it later. Once started, the
   task moves onto the session: an **ⓘ** on its card (and in the terminal bar) shows the original title
   and note. Tasks are kept in `wrkpanel.db` (max 12 KB each: the prompt goes through tmux,
   which refuses longer commands). Removing a project keeps its drafts; they show again if you add the
   folder back. Tick **Recurring** in a task's dialog to keep it as a draft after **▶ Start** (its card
   shows **↻**): each start opens a new session from it, for work you run again and again.
+- **+ Session** in a project: starts Claude in the project's folder with no first message, named
+  **untitled <yyyy-mm-dd>** (today's date), and opens it. Its card goes first in the project; rename it
+  with ✎.
 - **Global tasks**: recurring tasks that belong to no project, for work you run in many projects (a
   dependency review, a release checklist). Set **Belongs to** in a task's dialog to **Global (any
   project)** to move it there, or back to a project to move it back. Nothing is copied. A global task is

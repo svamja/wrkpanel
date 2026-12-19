@@ -176,6 +176,8 @@ interface Actions {
   todoInfo: (s: Session) => void;
   /** null: a new global task (from the Global section). */
   newTodo: (p: Project | null) => void;
+  /** Start a session in the project with no first message, and open it. */
+  emptySession: (p: Project, button: HTMLButtonElement) => void;
   /** `p`: the project the card shows under; null for a global task. */
   editTodo: (p: Project | null, t: Todo) => void;
   removeTodo: (t: Todo) => void;
@@ -457,6 +459,16 @@ function group(g: Group, home: string, act: Actions, ended?: { sessions: EndedSe
         ),
         p
           ? h('button', { class: 'quiet', title: 'Remove from wrkpanel (folder and sessions are not touched)', onclick: () => act.removeProject(p, g.todos) }, 'Remove')
+          : null,
+        p
+          ? h(
+              'button',
+              {
+                title: 'Start Claude here with no message, named "untitled <date>", and open it',
+                onclick: (e: Event) => act.emptySession(p, e.currentTarget as HTMLButtonElement),
+              },
+              '+ Session',
+            )
           : null,
         p
           ? h('button', { class: 'primary', title: 'A title and a note for Claude: start it now, or save it as a draft', onclick: () => act.newTodo(p) }, '+ Task')
@@ -776,6 +788,17 @@ export function listView(root: HTMLElement, only?: string): Cleanup {
     rename: (s) => rename.open(s.id, s.name),
     todoInfo: (s) => todoInfo.open(s.id),
     newTodo: (p) => todo.open(projectList, p),
+    async emptySession(p, button) {
+      button.disabled = true;
+      try {
+        const session = await api.emptySession(p.path);
+        openSession(session.id);
+      } catch (err) {
+        button.disabled = false;
+        alert(`Start failed: ${(err as Error).message}`);
+        refreshNow();
+      }
+    },
     editTodo: (p, t) => todo.open(projectList, p, t),
     async removeTodo(t) {
       const what = t.project === GLOBAL ? `the global task "${t.title}"? Every project loses it` : `the draft "${t.title}"`;

@@ -215,6 +215,8 @@ export const api = {
   rename: (id: string, name: string) =>
     call<{ id: string; name: string }>('PATCH', `/api/sessions/${encodeURIComponent(id)}`, { name }),
   addProject: (path: string) => call<Project>('POST', '/api/projects', { path }),
+  /** A session in a project with no first message, named "untitled <yyyy-mm-dd>". */
+  emptySession: (path: string) => call<Session>('POST', '/api/projects/session', { path, scheme: systemScheme() }),
   removeProject: (path: string) => call<void>('DELETE', `/api/projects?path=${encodeURIComponent(path)}`),
   /** Drag and drop: every project's path, in the new order. */
   reorderProjects: (paths: string[]) => call<void>('PUT', '/api/projects/order', { paths }),

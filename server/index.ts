@@ -9,9 +9,9 @@ import { bridge, killAllAttach } from './attach.js';
 import { DB_FILE, DEV, DEV_PORT, HOST, ID_RE, PORT, UID_RE, WEB_DIR } from './config.js';
 import { closeDb, db } from './db.js';
 import { reorder } from './order.js';
-import { addProject, listProjects, removeProject, reorderProjects } from './projects.js';
+import { addProject, isProject, listProjects, removeProject, reorderProjects } from './projects.js';
 import {
-  listEnded, onHook, reconcile, rename, resumeSession, sessionTodo, sessionView, syncLive, syncOne, terminate,
+  listEnded, onHook, reconcile, rename, resumeSession, sessionTodo, sessionView, startSession, syncLive, syncOne, terminate,
 } from './sessions.js';
 import { claudeTheme, getAppearance, saveAppearance, schemeOf } from './settings.js';
 import { checkInterrupts, forget, handleHook } from './status.js';
@@ -199,6 +199,19 @@ app.put<{ Body: { paths?: unknown } }>('/api/projects/order', async (req, reply)
 });
 
 // The path goes in the query: a DELETE body is unusual enough that some clients drop it.
+// An empty session in a project: Claude starts with no first message, named "untitled <yyyy-mm-dd>"
+// (local date). Its card goes first in the project. `scheme`: as for a task, for Claude's theme.
+app.post<{ Body: { path?: unknown; scheme?: unknown } }>('/api/projects/session', async (req, reply) => {
+  const path = req.body?.path;
+  if (!isProject(path)) throw new HttpError(400, 'not one of your projects');
+  const d = new Date();
+  const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const theme = claudeTheme(getAppearance(), schemeOf(req.body?.scheme));
+  const session = await startSession({ name: `untitled ${date}`, cwd: path, front: true, theme });
+  forget(session.id); // an id can be reused after its old session ended
+  return reply.code(201).send(session);
+});
+
 app.delete<{ Querystring: { path?: string } }>('/api/projects', async (req, reply) => {
   removeProject(req.query.path);
   return reply.code(204).send();
@@ -219,7 +232,6 @@ app.delete<{ Params: { id: string } }>('/api/todos/:id', async (req, reply) => {
 });
 
 // ▶: start a session from the todo (todo text = first prompt); the todo is removed, unless it is recurring.
-// A task (todo) is the only way to start a session.
 // `scheme` ('dark' | 'light'): what the page shows, for Claude's theme (settings.ts claudeTheme()).
 // `project`: the project a global task starts in (required for one).
 app.post<{ Params: { id: string }; Body: { scheme?: unknown; project?: unknown } }>('/api/todos/:id/start', async (req, reply) => {
