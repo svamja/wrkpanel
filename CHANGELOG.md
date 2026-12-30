@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.0 — 2026-12-30
 
 - **New session** (terminal icon) in a project's heading: starts an empty session (no first message) named
   `untitled <yyyy-mm-dd>` and opens it. API: `POST /api/projects/session` takes `{ path, scheme }`.
