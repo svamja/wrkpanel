@@ -292,7 +292,7 @@ function sessionDetails(s: Session, showCwd: boolean, home: string, act: Actions
 
 /**
  * A draft task: click to edit, ▶ to start it as a new session with the title and note as the first prompt.
- * `compact`: one line (ring, ↻, title, ✕, ▶), the note and type in its tooltip.
+ * `compact`: one line (ring or ↻, title, ✕, ▶), the note and type in its tooltip.
  */
 function todoCard(t: Todo, p: Project | null, act: Actions, compact = false): HTMLElement {
   const global = t.project === GLOBAL;
@@ -317,15 +317,14 @@ function todoCard(t: Todo, p: Project | null, act: Actions, compact = false): HT
     h(
       'div',
       { class: 'card-top' },
-      // A dashed ring where a session card has its status dot: not started yet, and the titles line up.
-      h('span', { class: 'status-dot status-draft', 'aria-hidden': 'true' }),
+      // Where a session card has its status dot, so the titles line up: ↻ if recurring, else a dashed ring (not started yet).
       t.recurring
         ? h('span', {
             class: 'recurring', role: 'img',
             title: global ? 'Global: starts in any project and stays here' : 'Recurring: stays here after you start it',
             'aria-label': global ? 'Global task' : 'Recurring task',
           }, '↻')
-        : null,
+        : h('span', { class: 'status-dot status-draft', 'aria-hidden': 'true' }),
       h('div', { class: 'card-name' }, t.title),
       h('button', { class: 'icon', title: global ? 'Delete global task' : 'Delete draft', 'aria-label': `Delete task ${t.title}`, onclick: () => act.removeTodo(t) }, '✕'),
       compact ? start : null,

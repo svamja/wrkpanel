@@ -5,6 +5,7 @@
 - **New session** (terminal icon) in a project's heading: starts an empty session (no first message) named
   `untitled <yyyy-mm-dd>` and opens it. API: `POST /api/projects/session` takes `{ path, scheme }`.
 - Project heading actions are icons: **Details** is a window-style maximize (□) / minimize (–) toggle, **Remove** a trash icon.
+- Recurring and global task cards show only **↻**, without the dashed ring before it.
 
 ## 1.2.0 — 2026-12-18
 

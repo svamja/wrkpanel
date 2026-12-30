@@ -104,7 +104,7 @@ its sessions or project list.
   and note. Tasks are kept in `wrkpanel.db` (max 12 KB each: the prompt goes through tmux,
   which refuses longer commands). Removing a project keeps its drafts; they show again if you add the
   folder back. Tick **Recurring** in a task's dialog to keep it as a draft after **▶ Start** (its card
-  shows **↻**): each start opens a new session from it, for work you run again and again.
+  shows **↻** in place of the dashed ring): each start opens a new session from it, for work you run again and again.
 - **New session** (the terminal icon in a project's heading): starts Claude in the project's folder with no first message, named
   **untitled <yyyy-mm-dd>** (today's date), and opens it. Its card goes first in the project; rename it
   with ✎.

@@ -174,7 +174,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .status-word.status-unknown { color: var(--muted); font-weight: 400; background: none; padding: 0; }
 .empty { color: var(--muted); padding: 32px 0; grid-column: 1 / -1; }
 
-/* todo card: a parked session (a dashed ring for its status dot); the whole card opens the editor. */
+/* todo card: a parked session (a dashed ring, or ↻ if recurring, for its status dot); the whole card opens the editor. */
 .todo-edit { all: unset; }
 .todo-text {
   margin-top: 6px;
@@ -188,8 +188,9 @@ button:disabled { opacity: 0.5; cursor: default; }
   overflow: hidden;
 }
 .todo-tag { border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; }
-/* ↻ before a recurring todo's title (▶ Start leaves the todo in place); above the card link, for its tooltip */
-.todo .recurring { position: relative; flex: none; color: var(--accent); font-size: 15px; line-height: 1; cursor: help; }
+/* ↻ in the status dot's place (and size, so titles line up) on a recurring todo (▶ Start leaves the todo in place);
+   above the card link, for its tooltip */
+.todo .recurring { position: relative; flex: none; display: flex; justify-content: center; width: 12px; margin-right: 3px; color: var(--accent); font-size: 15px; line-height: 1; cursor: help; }
 /* A todo's type (on the todo card, and on the session it started) */
 .type-tag {
   border: 1px solid var(--line);
